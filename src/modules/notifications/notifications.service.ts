@@ -4,10 +4,16 @@ import { AppError, ErrorCode } from '../../common/errors/app-error';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService, type Tx } from '../../prisma/prisma.service';
 import {
+  NOTICE_TOPICS,
+  NOTICE_TOPIC_ENTITIES,
   NOTIFICATION_MESSAGES,
+  addDays,
+  istStartOfDay,
+  noticeTopic,
   type InboxCards,
   type InboxPage,
   type InboxQuery,
+  type NoticeTopic,
   type NoticeView,
   type NotificationCategory,
   type NotificationEvent,
@@ -15,6 +21,15 @@ import {
   type UnreadCount,
 } from '../../shared';
 import { NoticeBus } from './notice-bus';
+
+const TOPIC_ENTITIES = Object.values(NOTICE_TOPIC_ENTITIES).flat();
+
+/** A topic as a filter on the notice's linked row (mirrors `noticeTopic`). */
+function topicWhere(t: NoticeTopic): Prisma.NotificationWhereInput {
+  return t === 'OTHER'
+    ? { OR: [{ linkEntity: null }, { linkEntity: { notIn: TOPIC_ENTITIES } }] }
+    : { linkEntity: { in: [...NOTICE_TOPIC_ENTITIES[t]] } };
+}
 
 /** One notice to raise. Recipients are user ids; only active, working people receive it. */
 export interface NoticeInput {
@@ -265,6 +280,7 @@ export class NotificationsService {
       category: n.category,
       event: n.event,
       customCategory: n.customCategory,
+      topic: noticeTopic(n.linkEntity),
       title: n.title,
       body: n.body,
       sender: personRef(names, n.senderId),
@@ -308,33 +324,40 @@ export class NotificationsService {
     return this.prisma.runAs({ userId: '00000000-0000-0000-0000-000000000000', isAdmin: true }, fn);
   }
 
+  /**
+   * The general inbox (D-137): the person's own notices, narrowed by IST dates (both included),
+   * search, topic and Read state. Counts cover the dates and search only, so each topic chip and
+   * the Unread chip show what choosing them would list.
+   */
   async inbox(userId: string, q: InboxQuery): Promise<InboxPage> {
     return this.system(async (tx) => {
-      const base: Prisma.NotificationRecipientWhereInput = { userId };
-      const where: Prisma.NotificationRecipientWhereInput = {
-        ...base,
-        ...(q.filter === 'UNREAD' ? { readAt: null } : {}),
-        ...(q.filter === 'TO_ACKNOWLEDGE'
-          ? { acknowledgedAt: null, notification: { canAcknowledge: true } }
-          : {}),
-        ...(q.filter === 'REPLIES' ? { notification: { linkEntity: 'notification' } } : {}),
-        ...(q.filter === 'CUSTOM' ? { notification: { category: 'CUSTOM' } } : {}),
+      const scope: Prisma.NotificationWhereInput[] = [
+        ...(q.from ? [{ createdAt: { gte: istStartOfDay(q.from) } }] : []),
+        ...(q.to ? [{ createdAt: { lt: istStartOfDay(addDays(q.to, 1)) } }] : []),
         ...(q.q
-          ? {
-              AND: [
-                {
-                  notification: {
-                    OR: [
-                      { title: { contains: q.q, mode: 'insensitive' } },
-                      { body: { contains: q.q, mode: 'insensitive' } },
-                    ],
-                  },
-                },
-              ],
-            }
-          : {}),
-      };
-      const [rows, total, cards] = await Promise.all([
+          ? [
+              {
+                OR: [
+                  { title: { contains: q.q, mode: 'insensitive' as const } },
+                  { body: { contains: q.q, mode: 'insensitive' as const } },
+                ],
+              },
+            ]
+          : []),
+      ];
+      const of = (
+        extra: Prisma.NotificationWhereInput[],
+        readAt?: Prisma.NotificationRecipientWhereInput['readAt'],
+      ): Prisma.NotificationRecipientWhereInput => ({
+        userId,
+        ...(readAt !== undefined ? { readAt } : {}),
+        notification: { AND: [...scope, ...extra] },
+      });
+      const where = of(
+        q.topic ? [topicWhere(q.topic)] : [],
+        q.filter === 'UNREAD' ? null : q.filter === 'READ' ? { not: null } : undefined,
+      );
+      const [rows, total, all, unread, ...perTopic] = await Promise.all([
         tx.notificationRecipient.findMany({
           where,
           include: noticeInclude,
@@ -343,30 +366,21 @@ export class NotificationsService {
           take: q.pageSize,
         }),
         tx.notificationRecipient.count({ where }),
-        this.cards(tx, userId),
+        tx.notificationRecipient.count({ where: of([]) }),
+        tx.notificationRecipient.count({ where: of([], null) }),
+        ...NOTICE_TOPICS.map((t) => tx.notificationRecipient.count({ where: of([topicWhere(t)]) })),
       ]);
+      const topics = Object.fromEntries(
+        NOTICE_TOPICS.map((t, i) => [t, perTopic[i] ?? 0]),
+      ) as InboxCards['topics'];
       return {
         rows: await this.views(tx, rows),
         total,
         page: q.page,
         pageSize: q.pageSize,
-        cards,
+        cards: { all, unread, topics },
       };
     });
-  }
-
-  private async cards(tx: Tx, userId: string): Promise<InboxCards> {
-    const [all, unread, toAcknowledge, awaitingReply] = await Promise.all([
-      tx.notificationRecipient.count({ where: { userId } }),
-      tx.notificationRecipient.count({ where: { userId, readAt: null } }),
-      tx.notificationRecipient.count({
-        where: { userId, acknowledgedAt: null, notification: { canAcknowledge: true } },
-      }),
-      tx.notificationRecipient.count({
-        where: { userId, repliedAt: null, notification: { canReply: true } },
-      }),
-    ]);
-    return { all, unread, toAcknowledge, awaitingReply };
   }
 
   async unread(userId: string): Promise<UnreadCount> {

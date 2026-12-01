@@ -2,11 +2,16 @@
 // Edit both copies together; CI (contract.yml) fails if they differ. See DECISIONS D-49.
 
 import {
+  INBOX_DEFAULT_DAYS,
+  NOTICE_TOPICS,
+  NOTICE_TOPIC_LABEL,
   NOTIFICATION_EVENT_LABEL,
   NOTIFICATION_MESSAGES,
   customNoticeSchema,
   inboxQuerySchema,
+  lastDaysRange,
   noticeHref,
+  noticeTopic,
   personNoteSchema,
   replySchema,
   sendLogQuerySchema,
@@ -51,6 +56,43 @@ describe('inbox, notes and replies', () => {
   it('filters default to All and are checked', () => {
     expect(inboxQuerySchema.parse({})).toMatchObject({ filter: 'ALL', page: 1, pageSize: 30 });
     expect(inboxQuerySchema.safeParse({ filter: 'EVERYTHING' }).success).toBe(false);
+    expect(inboxQuerySchema.safeParse({ filter: 'TO_ACKNOWLEDGE' }).success).toBe(false);
+    expect(inboxQuerySchema.safeParse({ filter: 'READ', topic: 'AUDIT' }).success).toBe(true);
+    expect(inboxQuerySchema.safeParse({ topic: 'SAFETY' }).success).toBe(false);
+  });
+
+  it('the date range takes real dates, To not before From', () => {
+    expect(inboxQuerySchema.safeParse({ from: '2026-10-01', to: '2026-10-31' }).success).toBe(true);
+    expect(inboxQuerySchema.safeParse({ from: '01-10-2026' }).success).toBe(false);
+    expect(issues(inboxQuerySchema.safeParse({ from: '2026-10-31', to: '2026-10-01' }))['to']).toBe(
+      NOTIFICATION_MESSAGES.toBeforeFrom,
+    );
+  });
+
+  it('the default range is the last 30 IST days, today included', () => {
+    expect(lastDaysRange(INBOX_DEFAULT_DAYS, '2026-12-01')).toEqual({
+      from: '2026-11-02',
+      to: '2026-12-01',
+    });
+    expect(lastDaysRange(1, '2026-12-01')).toEqual({ from: '2026-12-01', to: '2026-12-01' });
+  });
+
+  it('topics come from the linked row; anything else is Other', () => {
+    expect(noticeTopic('daily_mis')).toBe('MIS');
+    expect(noticeTopic('monthly_mis')).toBe('MIS');
+    expect(noticeTopic('daily_exception')).toBe('EXCEPTION');
+    expect(noticeTopic('licence')).toBe('LICENCE');
+    expect(noticeTopic('audit')).toBe('AUDIT');
+    expect(noticeTopic('plant')).toBe('OTHER');
+    expect(noticeTopic('notification')).toBe('OTHER');
+    expect(noticeTopic(null)).toBe('OTHER');
+    expect(NOTICE_TOPICS.map((t) => NOTICE_TOPIC_LABEL[t])).toEqual([
+      'MIS',
+      'Exceptions',
+      'Licence',
+      'Audit',
+      'Other',
+    ]);
   });
 
   it('a note needs a person and a message; a reply needs text', () => {
@@ -77,7 +119,7 @@ describe('noticeHref (NOTIF-2: the exact row)', () => {
     expect(noticeHref('licence', ID)).toBe(`/licences/${ID}`);
     expect(noticeHref('audit', ID)).toBe(`/audit/${ID}`);
     expect(noticeHref('plant', ID)).toBe(`/plant-master/${ID}`);
-    expect(noticeHref('notification', ID)).toBe(`/notifications?open=${ID}`);
+    expect(noticeHref('notification', ID)).toBe(`/notifications/${ID}`);
     expect(noticeHref('unknown', ID)).toBeNull();
     expect(noticeHref(null, null)).toBeNull();
   });

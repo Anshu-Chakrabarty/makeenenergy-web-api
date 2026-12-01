@@ -232,9 +232,9 @@ describe('report events (NOTIF-E1, E3)', () => {
 describe('inbox actions (NOTIF-1…6)', () => {
   it('Read only on open; Acknowledge is a separate click; Mark all as Read', async () => {
     const ravi = await as(RAVI);
-    const page = await inbox(ravi, '?filter=TO_ACKNOWLEDGE');
-    const target = page.rows[0] as NoticeView;
-    expect(target.acknowledgedAt).toBeNull();
+    const page = await inbox(ravi, '?filter=UNREAD');
+    const target = page.rows.find((r) => r.canAcknowledge && !r.acknowledgedAt) as NoticeView;
+    expect(target.readAt).toBeNull();
     const read = (await call(ravi, 'post', `/api/notifications/${target.id}/read`).expect(200))
       .body as NoticeView;
     expect(read.readAt).not.toBeNull();
@@ -244,7 +244,8 @@ describe('inbox actions (NOTIF-1…6)', () => {
     ).body as NoticeView;
     expect(ack.acknowledgedAt).not.toBeNull();
     const after = await inbox(ravi);
-    expect(after.cards.toAcknowledge).toBe(page.cards.toAcknowledge - 1);
+    expect(after.cards.unread).toBe(page.cards.unread - 1);
+    expect((await inbox(ravi, '?filter=READ')).rows.some((r) => r.id === target.id)).toBe(true);
     await call(ravi, 'post', '/api/notifications/read-all').expect(200);
     expect(
       ((await call(ravi, 'get', '/api/notifications/unread-count').expect(200)).body as UnreadCount)
@@ -276,6 +277,64 @@ describe('inbox actions (NOTIF-1…6)', () => {
   });
 });
 
+describe('general inbox: topics, dates, Read state (D-137)', () => {
+  it('each topic lists only its own notices; chips add up to All', async () => {
+    const ravi = await as(RAVI);
+    const page = await inbox(ravi);
+    const { topics } = page.cards;
+    expect(Object.values(topics).reduce((a, b) => a + b, 0)).toBe(page.cards.all);
+    expect(topics.MIS).toBeGreaterThan(0);
+    for (const t of ['MIS', 'EXCEPTION', 'LICENCE', 'AUDIT', 'OTHER'] as const) {
+      const one = await inbox(ravi, `?topic=${t}&pageSize=100`);
+      expect(one.total).toBe(topics[t]);
+      expect(one.rows.every((r) => r.topic === t)).toBe(true);
+      // Counts ignore the topic itself, so every chip keeps its number.
+      expect(one.cards).toEqual(page.cards);
+    }
+  });
+
+  it('dates are IST calendar days, both included; To before From is refused', async () => {
+    const ravi = await as(RAVI);
+    const today = istToday();
+    const all = await inbox(ravi);
+    const sinceToday = await inbox(ravi, `?from=${today}&to=${today}`);
+    // This suite raised notices for Ravi today.
+    expect(sinceToday.total).toBeGreaterThan(0);
+    expect(sinceToday.cards.all).toBe(sinceToday.total);
+    expect(sinceToday.total).toBeLessThanOrEqual(all.total);
+    const future = await inbox(ravi, '?from=2099-01-01');
+    expect(future.total).toBe(0);
+    expect(future.cards.all).toBe(0);
+    const bad = await call(ravi, 'get', '/api/notifications?from=2026-10-31&to=2026-10-01').expect(
+      400,
+    );
+    expect(bad.body.details[0].message).toBe(NOTIFICATION_MESSAGES.toBeforeFrom);
+  });
+
+  it('Read and Unread split the list; old filters are refused', async () => {
+    const ravi = await as(RAVI);
+    const all = await inbox(ravi);
+    const unread = await inbox(ravi, '?filter=UNREAD');
+    const read = await inbox(ravi, '?filter=READ');
+    expect(unread.total + read.total).toBe(all.total);
+    expect(unread.total).toBe(all.cards.unread);
+    expect(unread.rows.every((r) => r.readAt === null)).toBe(true);
+    expect(read.rows.every((r) => r.readAt !== null)).toBe(true);
+    await call(ravi, 'get', '/api/notifications?filter=TO_ACKNOWLEDGE').expect(400);
+  });
+
+  it('Notification control stays Admin only: Staff is refused on every route', async () => {
+    const gopal = await as(GOPAL);
+    await call(gopal, 'get', '/api/notification-control/events').expect(403);
+    await call(gopal, 'get', '/api/notification-control/log').expect(403);
+    await call(gopal, 'put', '/api/notification-control/events/PERSON_NOTE')
+      .send({ enabled: false, emailEnabled: false })
+      .expect(403);
+    // …while the general inbox stays open to the same person.
+    await call(gopal, 'get', '/api/notifications').expect(200);
+  });
+});
+
 describe('notes and replies (NOTIF-E8)', () => {
   it('a note can be replied to; the reply reaches the sender under Replies', async () => {
     const asha = await as(ASHA);
@@ -294,8 +353,8 @@ describe('notes and replies (NOTIF-E8)', () => {
       title: 'Note from Asha Nair',
       canReply: true,
       canAcknowledge: false,
+      topic: 'OTHER',
     });
-    expect(page.cards.awaitingReply).toBeGreaterThan(0);
     const replied = (
       await call(ravi, 'post', `/api/notifications/${note.id}/reply`)
         .send({ text: 'Checked — please add the stock.' })
@@ -303,9 +362,8 @@ describe('notes and replies (NOTIF-E8)', () => {
     ).body as NoticeView;
     expect(replied).toMatchObject({ reply: 'Checked — please add the stock.' });
     expect(replied.readAt).not.toBeNull();
-    expect((await inbox(ravi)).cards.awaitingReply).toBe(page.cards.awaitingReply - 1);
-    const replies = await inbox(asha, '?filter=REPLIES');
-    expect(replies.rows[0]).toMatchObject({
+    const replies = await inbox(asha, '?topic=OTHER');
+    expect(replies.rows.find((r) => r.isReply)).toMatchObject({
       isReply: true,
       body: 'Checked — please add the stock.',
       sender: { name: 'Ravi Kumar' },
