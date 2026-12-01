@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 import { NOTIFICATION_CATEGORIES, type NotificationEvent } from '../enums';
-import { isIsoDate } from '../ist';
+import { addDays, isIsoDate, istToday, type IsoDate } from '../ist';
 import { FIELD_MESSAGES } from './field-values';
 
 export const NOTIFICATION_MESSAGES = {
@@ -19,6 +19,7 @@ export const NOTIFICATION_MESSAGES = {
   cannotReply: 'This notice cannot be replied to.',
   selfNote: 'You cannot send a note to yourself.',
   eventLocked: 'The password OTP is always sent — it cannot be switched off.',
+  toBeforeFrom: 'The To date cannot be before the From date.',
 } as const;
 
 /** The eight events of the spec (“The user cycle — events”), in order. */
@@ -56,16 +57,73 @@ export const CUSTOM_CATEGORIES = [
 ] as const;
 export type CustomCategory = (typeof CUSTOM_CATEGORIES)[number];
 
-/** Inbox filters (NOTIF-5, NOTIF-6). */
-export const INBOX_FILTERS = ['ALL', 'UNREAD', 'TO_ACKNOWLEDGE', 'REPLIES', 'CUSTOM'] as const;
+/** Read state filter of the general inbox (D-137: Acknowledge / Replies left out for now). */
+export const INBOX_FILTERS = ['ALL', 'UNREAD', 'READ'] as const;
 export type InboxFilter = (typeof INBOX_FILTERS)[number];
 
-export const inboxQuerySchema = z.object({
-  filter: z.enum(INBOX_FILTERS).default('ALL'),
-  q: z.string().trim().max(100).optional(),
-  page: z.coerce.number().int().min(1).max(100_000).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(30),
-});
+/**
+ * What a notice is about (D-137), taken from the row it links to. Notices with no report row —
+ * access changes, person notes, custom notices — are `OTHER`.
+ */
+export const NOTICE_TOPICS = ['MIS', 'EXCEPTION', 'LICENCE', 'AUDIT', 'OTHER'] as const;
+export type NoticeTopic = (typeof NOTICE_TOPICS)[number];
+
+export const NOTICE_TOPIC_LABEL: Readonly<Record<NoticeTopic, string>> = {
+  MIS: 'MIS',
+  EXCEPTION: 'Exceptions',
+  LICENCE: 'Licence',
+  AUDIT: 'Audit',
+  OTHER: 'Other',
+};
+
+/** Link entities behind each topic; anything not listed here is `OTHER`. */
+export const NOTICE_TOPIC_ENTITIES: Readonly<
+  Record<Exclude<NoticeTopic, 'OTHER'>, readonly string[]>
+> = {
+  MIS: ['daily_mis', 'monthly_mis'],
+  EXCEPTION: ['daily_exception'],
+  LICENCE: ['licence'],
+  AUDIT: ['audit'],
+};
+
+export function noticeTopic(entity: string | null): NoticeTopic {
+  if (entity)
+    for (const [topic, entities] of Object.entries(NOTICE_TOPIC_ENTITIES))
+      if (entities.includes(entity)) return topic as NoticeTopic;
+  return 'OTHER';
+}
+
+/** The inbox opens on the last 30 days (D-137). */
+export const INBOX_DEFAULT_DAYS = 30;
+
+/** The last `days` IST calendar days, today included. */
+export function lastDaysRange(
+  days: number,
+  today: IsoDate = istToday(),
+): { from: IsoDate; to: IsoDate } {
+  return { from: addDays(today, -(days - 1)), to: today };
+}
+
+const isoDate = z
+  .string()
+  .refine((v) => isIsoDate(v), FIELD_MESSAGES.dateInvalid)
+  .optional();
+
+export const inboxQuerySchema = z
+  .object({
+    filter: z.enum(INBOX_FILTERS).default('ALL'),
+    topic: z.enum(NOTICE_TOPICS).optional(),
+    /** IST calendar dates, both included. */
+    from: isoDate,
+    to: isoDate,
+    q: z.string().trim().max(100).optional(),
+    page: z.coerce.number().int().min(1).max(100_000).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(30),
+  })
+  .superRefine((v, ctx) => {
+    if (v.from && v.to && v.to < v.from)
+      ctx.addIssue({ code: 'custom', path: ['to'], message: NOTIFICATION_MESSAGES.toBeforeFrom });
+  });
 export type InboxQuery = z.infer<typeof inboxQuerySchema>;
 
 const text = (max: number, message: string) =>
@@ -112,11 +170,6 @@ export const customNoticeSchema = z
   });
 export type CustomNoticeInput = z.infer<typeof customNoticeSchema>;
 
-const isoDate = z
-  .string()
-  .refine((v) => isIsoDate(v), FIELD_MESSAGES.dateInvalid)
-  .optional();
-
 /** Last sends log filters (NOTIF-C3): category and date range. */
 export const sendLogQuerySchema = z.object({
   category: z.enum(NOTIFICATION_CATEGORIES).optional(),
@@ -144,7 +197,7 @@ export function noticeHref(entity: string | null, id: string | null): string | n
     case 'plant':
       return `/plant-master/${id}`;
     case 'notification':
-      return `/notifications?open=${id}`;
+      return `/notifications/${id}`;
     default:
       return null;
   }
