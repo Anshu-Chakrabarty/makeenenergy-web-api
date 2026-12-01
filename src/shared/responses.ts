@@ -35,6 +35,7 @@ import type { DailyMisValues } from './schemas/daily-mis';
 import type { CumulativeDailySummary } from './rules/monthly-summary';
 import type { CylinderGrid, InventoryValues, MonthlyMisValues } from './schemas/monthly-mis';
 import type { ImportOutcome } from './schemas/keka';
+import type { NoticeTopic } from './schemas/notifications';
 
 type LoginStatus = (typeof LOGIN_STATUSES)[number];
 type WorkingStatus = (typeof WORKING_STATUSES)[number];
@@ -719,6 +720,8 @@ export interface NoticeView {
   category: NotificationCategory;
   event: NotificationEvent | null;
   customCategory: string | null;
+  /** MIS / Exceptions / Licence / Audit / Other — from the linked row (D-137). */
+  topic: NoticeTopic;
   title: string;
   body: string;
   sender: PersonRef | null;
@@ -736,12 +739,14 @@ export interface NoticeView {
   isReply: boolean;
 }
 
-/** NOTIF-6 cards. */
+/**
+ * Inbox counts (D-137) over the chosen dates and search, before the topic and Read filters, so
+ * each topic chip shows how many it would list.
+ */
 export interface InboxCards {
   all: number;
   unread: number;
-  toAcknowledge: number;
-  awaitingReply: number;
+  topics: Readonly<Record<NoticeTopic, number>>;
 }
 
 export type InboxPage = Page<NoticeView> & { cards: InboxCards };
