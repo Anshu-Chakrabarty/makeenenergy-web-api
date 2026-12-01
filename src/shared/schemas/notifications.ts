@@ -2,7 +2,13 @@
 // Edit both copies together; CI (contract.yml) fails if they differ. See DECISIONS D-49.
 
 import { z } from 'zod';
-import { NOTIFICATION_CATEGORIES, type NotificationEvent } from '../enums';
+import {
+  NOTIFICATION_CATEGORIES,
+  NOTIFICATION_EVENTS,
+  SEND_CHANNELS,
+  SEND_STATES,
+  type NotificationEvent,
+} from '../enums';
 import { addDays, isIsoDate, istToday, type IsoDate } from '../ist';
 import { FIELD_MESSAGES } from './field-values';
 
@@ -170,13 +176,91 @@ export const customNoticeSchema = z
   });
 export type CustomNoticeInput = z.infer<typeof customNoticeSchema>;
 
-/** Last sends log filters (NOTIF-C3): category and date range. */
+/**
+ * How a log row is recognised as one of the eight events. The live log stores the subject, not the
+ * event, so the subject prefix is the record. Keep this list aligned with the titles the engine writes.
+ */
+export const LOG_EVENT_PREFIXES: readonly {
+  event: NotificationEvent;
+  prefixes: readonly string[];
+}[] = [
+  {
+    event: 'REPORT_SUBMITTED',
+    prefixes: ['Daily MIS submitted', 'Monthly MIS submitted', 'Daily Exception submitted'],
+  },
+  { event: 'EXCEPTION_RAISED', prefixes: ['Exception —'] },
+  {
+    event: 'REPORT_DECIDED',
+    prefixes: [
+      'Daily MIS Approved',
+      'Daily MIS Returned',
+      'Monthly MIS Approved',
+      'Monthly MIS Returned',
+    ],
+  },
+  {
+    event: 'LICENCE_DUE',
+    prefixes: ['Licence Due', 'Licence Expired', 'Skipped licence reminders'],
+  },
+  { event: 'AUDIT_OVERDUE', prefixes: ['Audit observation overdue'] },
+  { event: 'ACCESS_CHANGED', prefixes: ['Your access changed', 'Access changed'] },
+  { event: 'PASSWORD_OTP', prefixes: ['Password OTP'] },
+  { event: 'PERSON_NOTE', prefixes: ['Note from', 'Reply from'] },
+];
+
+/** Event named by a log subject, or null when the subject is not one of the eight events. */
+export function logEventFromTitle(title: string): NotificationEvent | null {
+  for (const row of LOG_EVENT_PREFIXES) {
+    if (row.prefixes.some((prefix) => title.startsWith(prefix))) return row.event;
+  }
+  return null;
+}
+
+/** True when this log row is the selected event, including a custom notice. */
+export function logEventMatches(
+  row: { title: string; category: string; event?: NotificationEvent | null },
+  event: LogEventFilter,
+): boolean {
+  if (event === 'CUSTOM') return row.category === 'CUSTOM';
+  return row.event === event || logEventFromTitle(row.title) === event;
+}
+
+/** True when the log's "sent to" text is addressed to this role. */
+export function logRoleMatches(sentTo: string, role: string): boolean {
+  const hay = sentTo.toLowerCase();
+  const needle = role.toLowerCase();
+  return hay.startsWith(needle) || hay.includes(`and ${needle}`);
+}
+
+/** True when the subject or the audience names this plant. */
+export function logPlantMatches(
+  row: { title: string; sentTo: string },
+  plantName: string,
+): boolean {
+  return (
+    row.title.endsWith(`, ${plantName}`) ||
+    row.sentTo.endsWith(`, ${plantName}`) ||
+    row.title.includes(`(${plantName})`)
+  );
+}
+
+export const LOG_EVENT_FILTERS = [...NOTIFICATION_EVENTS, 'CUSTOM'] as const;
+export type LogEventFilter = (typeof LOG_EVENT_FILTERS)[number];
+
+/** Last sends log filters (NOTIF-C3): category, dates, and the log screen's own filters. */
 export const sendLogQuerySchema = z.object({
   category: z.enum(NOTIFICATION_CATEGORIES).optional(),
   from: isoDate,
   to: isoDate,
+  state: z.enum(SEND_STATES).optional(),
+  channel: z.enum(SEND_CHANNELS).optional(),
+  event: z.enum(LOG_EVENT_FILTERS).optional(),
+  role: z.string().trim().min(1).max(80).optional(),
+  plantId: z.uuid().optional(),
+  q: z.string().trim().max(100).optional(),
+  failedOnly: z.enum(['true', 'false']).optional(),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
-  pageSize: z.coerce.number().int().min(1).max(200).default(50),
+  pageSize: z.coerce.number().int().min(1).max(2_000).default(50),
 });
 export type SendLogQuery = z.infer<typeof sendLogQuerySchema>;
 

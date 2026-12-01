@@ -8,8 +8,10 @@ import {
   NOTIFICATION_EVENTS,
   NOTIFICATION_EVENT_LABEL,
   NOTIFICATION_EVENT_RECEIVERS,
+  LOG_EVENT_PREFIXES,
   NOTIFICATION_MESSAGES,
   addDays,
+  logEventFromTitle,
   type CustomNoticeInput,
   type CustomNoticePreview,
   type EventConfigRow,
@@ -107,8 +109,62 @@ export class NotificationControlService {
 
   async sendLog(q: SendLogQuery): Promise<SendLogPage> {
     return this.system(async (tx) => {
+      const empty = {
+        rows: [],
+        total: 0,
+        page: q.page,
+        pageSize: q.pageSize,
+      };
+      if (
+        q.failedOnly === 'true' &&
+        (q.state === 'SENT' || q.state === 'QUEUED')
+      ) {
+        return empty;
+      }
+      const plantName = q.plantId
+        ? ((await tx.plant.findUnique({ where: { id: q.plantId }, select: { name: true } }))
+            ?.name ?? null)
+        : null;
+      if (q.plantId && !plantName) return empty;
+
+      const and: Prisma.NotificationSendLogWhereInput[] = [];
+      if (q.event === 'CUSTOM') and.push({ category: 'CUSTOM' });
+      else if (q.event) {
+        const prefixes = LOG_EVENT_PREFIXES.find((row) => row.event === q.event)?.prefixes ?? [];
+        and.push({
+          OR: [
+            { notification: { is: { event: q.event } } },
+            ...prefixes.map((prefix) => ({ title: { startsWith: prefix } })),
+          ],
+        });
+      }
+      if (q.role) {
+        and.push({
+          OR: [
+            { sentTo: { startsWith: q.role, mode: 'insensitive' } },
+            { sentTo: { contains: `and ${q.role}`, mode: 'insensitive' } },
+          ],
+        });
+      }
+      if (q.plantId && plantName) {
+        and.push({
+          OR: [
+            { notification: { is: { plantId: q.plantId } } },
+            { title: { endsWith: `, ${plantName}` } },
+            { sentTo: { endsWith: `, ${plantName}` } },
+            { title: { contains: `(${plantName})` } },
+          ],
+        });
+      }
       const where: Prisma.NotificationSendLogWhereInput = {
         ...(q.category ? { category: q.category } : {}),
+        ...(q.channel ? { channel: q.channel } : {}),
+        ...(q.q ? { title: { contains: q.q, mode: 'insensitive' } } : {}),
+        ...(q.failedOnly === 'true'
+          ? { state: q.state ?? { in: ['FAILED', 'SKIPPED'] } }
+          : q.state
+            ? { state: q.state }
+            : {}),
         ...(q.from || q.to
           ? {
               at: {
@@ -117,6 +173,7 @@ export class NotificationControlService {
               },
             }
           : {}),
+        ...(and.length > 0 ? { AND: and } : {}),
       };
       const [rows, total] = await Promise.all([
         tx.notificationSendLog.findMany({
@@ -124,6 +181,7 @@ export class NotificationControlService {
           orderBy: [{ at: 'desc' }, { id: 'desc' }],
           skip: (q.page - 1) * q.pageSize,
           take: q.pageSize,
+          include: { notification: { select: { event: true } } },
         }),
         tx.notificationSendLog.count({ where }),
       ]);
@@ -138,6 +196,7 @@ export class NotificationControlService {
           channel: r.channel,
           state: r.state,
           error: r.error,
+          event: r.notification?.event ?? logEventFromTitle(r.title),
         })),
         total,
         page: q.page,

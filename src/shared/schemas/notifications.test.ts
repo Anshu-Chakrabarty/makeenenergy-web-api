@@ -108,6 +108,14 @@ describe('inbox, notes and replies', () => {
       true,
     );
     expect(sendLogQuerySchema.safeParse({ from: '16-10-2026' }).success).toBe(false);
+    expect(
+      sendLogQuerySchema.safeParse({
+        event: 'LICENCE_DUE',
+        role: 'Plant Manager',
+        plantId: ID,
+        failedOnly: 'true',
+      }).success,
+    ).toBe(true);
   });
 });
 

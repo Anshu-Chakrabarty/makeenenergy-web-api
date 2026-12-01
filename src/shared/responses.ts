@@ -780,6 +780,8 @@ export interface SendLogRow {
   channel: SendChannel;
   state: SendState;
   error: string | null;
+  /** The eight-event code when the subject or the linked notice names one. */
+  event: NotificationEvent | null;
 }
 
 export type SendLogPage = Page<SendLogRow>;
