@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AppError, ErrorCode } from '../../common/errors/app-error';
 import { forbidden } from '../../common/access/access.guard';
+import { compareNullableDecimal, gridNumberMatches } from '../../common/grid/prisma-grid';
 import {
   assertPlant,
   canOnPlant,
@@ -11,6 +12,7 @@ import {
 import type { RequestContext } from '../../common/security/request-context';
 import { Prisma } from '../../generated/prisma/client';
 import {
+  MONTHLY_MIS_GRID_FIELDS,
   MONTHLY_MIS_MESSAGES,
   daysBetween,
   firstDayOfMonth,
@@ -24,7 +26,10 @@ import {
   type CumulativeDailySummary,
   type MonthlyMisCards,
   type MonthlyMisDetail,
+  type GridFilter,
+  type GridSort,
   type MonthlyMisFilter,
+  type MonthlyMisGridField,
   type MonthlyMisListRow,
   type MonthlyMisPage,
   type MonthlyMisQuery,
@@ -338,11 +343,103 @@ export class MonthlyMisService {
     });
   }
 
+  /** Column filters, search and sort on the rows already built for the table. */
+  private narrow(rows: MonthlyMisListRow[], f: MonthlyMisFilter): MonthlyMisListRow[] {
+    const q = f.q?.trim().toLowerCase();
+    const matched = rows.filter((row) => {
+      if (q && !this.searchText(row).includes(q)) return false;
+      return (f.filters ?? []).every((filter) => this.rowMatches(row, filter));
+    });
+    return f.sort ? this.sorted(matched, f.sort) : matched;
+  }
+
+  private searchText(row: MonthlyMisListRow): string {
+    return `${row.plant.name} ${row.plant.code} ${formatMonthYear(row.month)} ${row.month} ${row.enteredBy}`.toLowerCase();
+  }
+
+  private numberCell(row: MonthlyMisListRow, field: MonthlyMisGridField): string | null {
+    switch (field) {
+      case 'totalProduction':
+        return row.totalProduction;
+      case 'cylinderDespatches':
+        return row.cylinderDespatches;
+      case 'electricityUnits':
+        return row.electricityUnits;
+      case 'dieselConsumed':
+        return row.dieselConsumed;
+      case 'ttLoading':
+        return row.ttLoading;
+      case 'totalShifts':
+        return String(row.totalShifts);
+      default:
+        return null;
+    }
+  }
+
+  private textCell(row: MonthlyMisListRow, field: MonthlyMisGridField): string {
+    if (field === 'plant') return row.plant.name;
+    if (field === 'month') return `${formatMonthYear(row.month)} ${row.month}`;
+    if (field === 'enteredBy') return row.enteredBy;
+    return '';
+  }
+
+  /** Calendar day in India, so a date filter matches the day shown on screen. */
+  private istDay(iso: string): string {
+    const t = new Date(iso).getTime();
+    if (Number.isNaN(t)) return '';
+    return new Date(t + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
+
+  private rowMatches(row: MonthlyMisListRow, f: GridFilter): boolean {
+    const def = MONTHLY_MIS_GRID_FIELDS[f.field as MonthlyMisGridField];
+    if (!def) return true;
+    if (def.kind === 'number') {
+      return gridNumberMatches(this.numberCell(row, f.field as MonthlyMisGridField), f, def.scale ?? 0);
+    }
+    if (def.kind === 'date') {
+      const day = this.istDay(row.updatedAt);
+      const a = f.value ?? '';
+      const b = f.value2 ?? '';
+      if (f.op === 'eq') return day === a;
+      if (f.op === 'before') return day < a;
+      if (f.op === 'after') return day > a;
+      if (f.op === 'between') return day >= a && day <= b;
+      return true;
+    }
+    const text = this.textCell(row, f.field as MonthlyMisGridField).toLowerCase();
+    const value = (f.value ?? '').toLowerCase();
+    if (f.op === 'blank') return text.trim() === '';
+    if (f.op === 'notBlank') return text.trim() !== '';
+    if (f.op === 'equals') return text === value;
+    if (f.op === 'startsWith') return text.startsWith(value);
+    return text.includes(value);
+  }
+
+  private sorted(rows: MonthlyMisListRow[], sort: GridSort): MonthlyMisListRow[] {
+    const field = sort.field as MonthlyMisGridField;
+    const def = MONTHLY_MIS_GRID_FIELDS[field];
+    const dir = sort.dir === 'asc' ? 1 : -1;
+    return [...rows].sort((a, b) => {
+      if (def.kind === 'number') {
+        return compareNullableDecimal(
+          this.numberCell(a, field),
+          this.numberCell(b, field),
+          def.scale ?? 0,
+          sort.dir,
+        );
+      }
+      const left = def.kind === 'date' ? this.istDay(a.updatedAt) : this.textCell(a, field);
+      const right = def.kind === 'date' ? this.istDay(b.updatedAt) : this.textCell(b, field);
+      return left.localeCompare(right) * dir;
+    });
+  }
+
   async list(access: ResolvedAccess, q: MonthlyMisQuery): Promise<MonthlyMisPage> {
     const scope = plantFilter(access, q.plantId, NEED.view);
     const month = this.monthOf(q);
     return this.asActor(access, async (tx) => {
-      const { rows, totals } = await this.filterRows(tx, scope, q);
+      const { rows: all } = await this.filterRows(tx, scope, q);
+      const rows = this.narrow(all, q);
       const byStatus = await tx.monthlyMis.groupBy({
         by: ['status'],
         where: this.where(scope, q, false),
@@ -365,7 +462,7 @@ export class MonthlyMisService {
         pageSize: q.pageSize,
         month,
         cards,
-        totals,
+        totals: totalsOf(rows),
       };
     });
   }
@@ -382,11 +479,12 @@ export class MonthlyMisService {
   }> {
     const scope = plantFilter(access, f.plantId, NEED.download);
     return this.asActor(access, async (tx) => {
-      const { rows, totals } = await this.filterRows(tx, scope, f);
+      const { rows: all } = await this.filterRows(tx, scope, f);
+      const rows = this.narrow(all, f);
       const plant = f.plantId
         ? await tx.plant.findUnique({ where: { id: f.plantId }, select: { name: true } })
         : null;
-      return { rows, totals, month: this.monthOf(f), plantName: plant?.name ?? null };
+      return { rows, totals: totalsOf(rows), month: this.monthOf(f), plantName: plant?.name ?? null };
     });
   }
 

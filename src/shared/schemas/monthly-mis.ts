@@ -16,6 +16,7 @@ import type { FieldDef } from '../fields/types';
 import { isFutureIstMonth, isIsoMonth } from '../ist';
 import { sumInts } from '../decimal';
 import { FIELD_MESSAGES, decimalValue, intValue, valueSchemaFor } from './field-values';
+import { gridQueryShape, type GridFieldMap } from './grid';
 
 export const MONTHLY_MIS_MESSAGES = {
   monthRequired: 'Choose the month and year.',
@@ -119,7 +120,23 @@ export const monthlyMisSaveSchema = z
   });
 export type MonthlyMisSaveInput = z.infer<typeof monthlyMisSaveSchema>;
 
+/** Columns the Monthly MIS grid can filter and sort. Status stays on the cards, not in this list. */
+export const MONTHLY_MIS_GRID_FIELDS = {
+  plant: { kind: 'text', label: 'Plant' },
+  month: { kind: 'text', label: 'Month & year' },
+  totalProduction: { kind: 'number', scale: 3, label: 'Total Production' },
+  cylinderDespatches: { kind: 'number', scale: 3, label: 'Cylinder Dispatch' },
+  electricityUnits: { kind: 'number', scale: 2, label: 'Electricity' },
+  dieselConsumed: { kind: 'number', scale: 2, label: 'Diesel' },
+  totalShifts: { kind: 'number', scale: 0, label: 'Normal shifts' },
+  ttLoading: { kind: 'number', scale: 3, label: 'TT loading' },
+  enteredBy: { kind: 'text', label: 'Entered by' },
+  updatedAt: { kind: 'date', instant: true, label: 'Last modified' },
+} as const satisfies GridFieldMap;
+export type MonthlyMisGridField = keyof typeof MONTHLY_MIS_GRID_FIELDS;
+
 const monthlyFilterShape = z.object({
+  ...gridQueryShape(MONTHLY_MIS_GRID_FIELDS),
   plantId: z.uuid().optional(),
   month: z
     .string()

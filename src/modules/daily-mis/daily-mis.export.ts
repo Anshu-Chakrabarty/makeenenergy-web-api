@@ -59,15 +59,15 @@ const COLUMNS: readonly ReportColumn<DailyMisListRow>[] = [
   { header: 'Plant', width: 22, value: (r) => r.plant.name },
   { header: 'Date', width: 12, value: (r) => formatDate(r.reportDate) },
   { header: 'Carousels operated', width: 16, decimals: 0, value: (r) => r.carouselsOperated },
-  { header: 'Physical stock (MT)', width: 16, decimals: 3, value: (r) => r.physicalStock },
+  { header: 'Physical Stock', width: 16, decimals: 3, value: (r) => r.physicalStock },
   {
     header: 'Bottling despatches (MT)',
     width: 18,
     decimals: 3,
     value: (r) => r.bottlingDespatches,
   },
-  { header: 'Cyl. filled 14.2 kg', width: 15, decimals: 0, value: (r) => r.cylFilled142 },
-  { header: 'Cyl. filled 19 kg', width: 14, decimals: 0, value: (r) => r.cylFilled19 },
+  { header: 'Cylinder filled 14.2 kg', width: 18, decimals: 0, value: (r) => r.cylFilled142 },
+  { header: 'Cylinder filled 19 kg', width: 16, decimals: 0, value: (r) => r.cylFilled19 },
   {
     header: 'Cyl. filled 5 / 35 / 47.5 / 425 kg',
     width: 24,
@@ -75,7 +75,7 @@ const COLUMNS: readonly ReportColumn<DailyMisListRow>[] = [
     value: (r) => r.cylFilledOther,
   },
   { header: 'Stock loss / gain (MT)', width: 17, decimals: 3, value: (r) => r.stockGainLoss },
-  { header: 'Accuracy (%)', width: 12, decimals: 2, value: (r) => r.accuracyZero },
+  { header: 'Accuracy', width: 12, decimals: 2, value: (r) => r.accuracyZero },
   { header: 'Status', width: 11, value: (r) => STATUS_LABEL[r.status] },
   { header: 'Entered by', width: 16, value: (r) => r.enteredBy },
   {
