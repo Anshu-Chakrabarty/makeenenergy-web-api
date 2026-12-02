@@ -28,16 +28,16 @@ export const NOTIFICATION_MESSAGES = {
   toBeforeFrom: 'The To date cannot be before the From date.',
 } as const;
 
-/** The eight events of the spec (“The user cycle — events”), in order. */
+/** Short names for the stored events. The log filter uses the separate choices below. */
 export const NOTIFICATION_EVENT_LABEL: Readonly<Record<NotificationEvent, string>> = {
-  REPORT_SUBMITTED: '1. Daily MIS or Daily Exception submitted',
-  EXCEPTION_RAISED: '2. Daily Exception has a Yes line or an incident',
-  REPORT_DECIDED: '3. A day or month Approved or Returned',
-  LICENCE_DUE: '4. Licence Due or Expired',
-  AUDIT_OVERDUE: '5. Audit observation past its target date',
-  ACCESS_CHANGED: '6. Plant or access assigned or turned off',
-  PASSWORD_OTP: '7. Password OTP',
-  PERSON_NOTE: '8. A written note from one person to another',
+  REPORT_SUBMITTED: 'Report submitted',
+  EXCEPTION_RAISED: 'Daily Exception flagged',
+  REPORT_DECIDED: 'Report decision',
+  LICENCE_DUE: 'Licence reminder',
+  AUDIT_OVERDUE: 'Audit observation overdue',
+  ACCESS_CHANGED: 'Access changed',
+  PASSWORD_OTP: 'Password code',
+  PERSON_NOTE: 'Written note',
 };
 
 /** “Who receives” column of Notification control (NOTIF-C1). */
@@ -216,12 +216,130 @@ export function logEventFromTitle(title: string): NotificationEvent | null {
   return null;
 }
 
+/**
+ * One filter choice per notice. Subjects that used to share one “or” label are split by the
+ * subject the log already stores. Access changes and written notes stay out of this list.
+ */
+export const LOG_EVENT_CHOICES = [
+  { value: 'DAILY_MIS_SUBMITTED', label: 'Daily MIS submitted', prefixes: ['Daily MIS submitted'] },
+  { value: 'DAILY_MIS_APPROVED', label: 'Daily MIS approved', prefixes: ['Daily MIS Approved'] },
+  { value: 'DAILY_MIS_RETURNED', label: 'Daily MIS returned', prefixes: ['Daily MIS Returned'] },
+  {
+    value: 'MONTHLY_MIS_SUBMITTED',
+    label: 'Monthly MIS submitted',
+    prefixes: ['Monthly MIS submitted'],
+  },
+  {
+    value: 'MONTHLY_MIS_APPROVED',
+    label: 'Monthly MIS approved',
+    prefixes: ['Monthly MIS Approved'],
+  },
+  {
+    value: 'MONTHLY_MIS_RETURNED',
+    label: 'Monthly MIS returned',
+    prefixes: ['Monthly MIS Returned'],
+  },
+  {
+    value: 'DAILY_EXCEPTION_SUBMITTED',
+    label: 'Daily Exception submitted',
+    prefixes: ['Daily Exception submitted'],
+  },
+  {
+    value: 'DAILY_EXCEPTION_FLAGGED',
+    label: 'Daily Exception flagged',
+    prefixes: ['Exception —'],
+  },
+  {
+    value: 'LICENCE_DUE_SOON',
+    label: 'Licence due',
+    prefixes: ['Licence Due', 'Licence due', 'Calibration due', 'Licence and Calibration due'],
+  },
+  {
+    value: 'LICENCE_EXPIRED',
+    label: 'Licence expired',
+    prefixes: [
+      'Licence Expired',
+      'Licence overdue',
+      'Calibration overdue',
+      'Licence and Calibration overdue',
+    ],
+  },
+  {
+    value: 'LICENCE_REMINDERS_SKIPPED',
+    label: 'Licence reminders skipped',
+    prefixes: ['Skipped licence reminders'],
+  },
+  {
+    value: 'AUDIT_OVERDUE',
+    label: 'Audit observation overdue',
+    prefixes: ['Audit observation overdue'],
+    matchEvent: 'AUDIT_OVERDUE',
+  },
+  {
+    value: 'PASSWORD_OTP',
+    label: 'Password code',
+    prefixes: ['Password OTP'],
+    matchEvent: 'PASSWORD_OTP',
+  },
+  { value: 'CUSTOM', label: 'Custom notice', prefixes: [] as readonly string[] },
+] as const;
+export type LogEventChoice = (typeof LOG_EVENT_CHOICES)[number]['value'];
+
+/** The log screen's choices, plus the older combined event names so a previous screen still works. */
+export const LOG_QUERY_EVENTS = [
+  ...LOG_EVENT_CHOICES.map((choice) => choice.value),
+  'REPORT_SUBMITTED',
+  'EXCEPTION_RAISED',
+  'REPORT_DECIDED',
+  'LICENCE_DUE',
+  'ACCESS_CHANGED',
+  'PERSON_NOTE',
+] as const;
+export type LogQueryEvent = (typeof LOG_QUERY_EVENTS)[number];
+
+/** The specific notice named by a log subject. */
+export function logChoiceFromTitle(title: string): LogEventChoice | null {
+  let best: { value: LogEventChoice; length: number } | null = null;
+  for (const choice of LOG_EVENT_CHOICES) {
+    for (const prefix of choice.prefixes) {
+      if (title.startsWith(prefix) && (best === null || prefix.length > best.length)) {
+        best = { value: choice.value, length: prefix.length };
+      }
+    }
+  }
+  return best?.value ?? null;
+}
+
+/** The name shown in the log's Event column. */
+export function logEventLabelForRow(row: {
+  title: string;
+  category: string;
+  event?: NotificationEvent | null;
+}): string {
+  if (row.category === 'CUSTOM') return 'Custom notice';
+  const choice = logChoiceFromTitle(row.title);
+  const named = LOG_EVENT_CHOICES.find((item) => item.value === choice);
+  if (named) return named.label;
+  const event = row.event ?? logEventFromTitle(row.title);
+  if (!event) return '—';
+  return NOTIFICATION_EVENT_LABEL[event];
+}
+
 /** True when this log row is the selected event, including a custom notice. */
 export function logEventMatches(
   row: { title: string; category: string; event?: NotificationEvent | null },
-  event: LogEventFilter,
+  event: LogQueryEvent,
 ): boolean {
   if (event === 'CUSTOM') return row.category === 'CUSTOM';
+  const choice = LOG_EVENT_CHOICES.find((item) => item.value === event);
+  if (choice && choice.value !== 'CUSTOM') {
+    if (logChoiceFromTitle(row.title) === choice.value) return true;
+    return (
+      'matchEvent' in choice &&
+      row.event === choice.matchEvent &&
+      logChoiceFromTitle(row.title) === null
+    );
+  }
   return row.event === event || logEventFromTitle(row.title) === event;
 }
 
@@ -254,7 +372,7 @@ export const sendLogQuerySchema = z.object({
   to: isoDate,
   state: z.enum(SEND_STATES).optional(),
   channel: z.enum(SEND_CHANNELS).optional(),
-  event: z.enum(LOG_EVENT_FILTERS).optional(),
+  event: z.enum(LOG_QUERY_EVENTS).optional(),
   role: z.string().trim().min(1).max(80).optional(),
   plantId: z.uuid().optional(),
   q: z.string().trim().max(100).optional(),

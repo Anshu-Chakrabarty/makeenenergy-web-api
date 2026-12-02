@@ -8,6 +8,7 @@ import {
   NOTIFICATION_EVENTS,
   NOTIFICATION_EVENT_LABEL,
   NOTIFICATION_EVENT_RECEIVERS,
+  LOG_EVENT_CHOICES,
   LOG_EVENT_PREFIXES,
   NOTIFICATION_MESSAGES,
   addDays,
@@ -130,13 +131,25 @@ export class NotificationControlService {
       const and: Prisma.NotificationSendLogWhereInput[] = [];
       if (q.event === 'CUSTOM') and.push({ category: 'CUSTOM' });
       else if (q.event) {
-        const prefixes = LOG_EVENT_PREFIXES.find((row) => row.event === q.event)?.prefixes ?? [];
-        and.push({
-          OR: [
-            { notification: { is: { event: q.event } } },
-            ...prefixes.map((prefix) => ({ title: { startsWith: prefix } })),
-          ],
-        });
+        const choice = LOG_EVENT_CHOICES.find((item) => item.value === q.event);
+        if (choice && choice.value !== 'CUSTOM') {
+          const byTitle = choice.prefixes.map((prefix) => ({ title: { startsWith: prefix } }));
+          and.push(
+            'matchEvent' in choice
+              ? { OR: [{ notification: { is: { event: choice.matchEvent } } }, ...byTitle] }
+              : { OR: byTitle },
+          );
+        } else {
+          const legacy = LOG_EVENT_PREFIXES.find((row) => row.event === q.event);
+          if (legacy) {
+            and.push({
+              OR: [
+                { notification: { is: { event: legacy.event } } },
+                ...legacy.prefixes.map((prefix) => ({ title: { startsWith: prefix } })),
+              ],
+            });
+          }
+        }
       }
       if (q.role) {
         and.push({
