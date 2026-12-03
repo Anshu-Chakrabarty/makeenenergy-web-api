@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { namesOf, personRef } from '../../common/db/people-names';
 import { AppError, ErrorCode } from '../../common/errors/app-error';
@@ -8,17 +9,21 @@ import {
   NOTIFICATION_EVENTS,
   NOTIFICATION_EVENT_LABEL,
   NOTIFICATION_EVENT_RECEIVERS,
-  LOG_EVENT_CHOICES,
-  LOG_EVENT_PREFIXES,
   NOTIFICATION_MESSAGES,
   addDays,
+  customNoticeSchema,
   logEventFromTitle,
+  logEventMatches,
+  logPlantMatches,
+  logRoleMatches,
+  logSearchMatches,
   type CustomNoticeInput,
   type CustomNoticePreview,
   type EventConfigRow,
   type NotificationEvent,
   type SendLogPage,
   type SendLogQuery,
+  type SendLogRow,
 } from '../../shared';
 import type { ResolvedAccess } from '../access/access.service';
 import { AuditAction, AuditLogService } from '../audit-log/audit-log.service';
@@ -30,6 +35,15 @@ const invalid = (path: string, message: string): AppError =>
 
 /** IST midnight of a business date as an instant. */
 const istStart = (day: string): Date => new Date(`${day}T00:00:00+05:30`);
+
+const SCHEDULED_CUSTOM_PREFIX = 'custom_notice.schedule.';
+
+interface ScheduledCustomNoticePayload {
+  id: string;
+  actorId: string;
+  scheduledAt: string;
+  input: CustomNoticeInput;
+}
 
 /**
  * Admin › Notification control (NOTIF-C1…C3, NOTIF-S1…S8): event switches, the Last sends log
@@ -116,68 +130,26 @@ export class NotificationControlService {
         page: q.page,
         pageSize: q.pageSize,
       };
-      if (
-        q.failedOnly === 'true' &&
-        (q.state === 'SENT' || q.state === 'QUEUED')
-      ) {
+      if (q.failedOnly === 'true' && q.state && q.state !== 'FAILED' && q.state !== 'SKIPPED') {
         return empty;
       }
+
       const plantName = q.plantId
         ? ((await tx.plant.findUnique({ where: { id: q.plantId }, select: { name: true } }))
             ?.name ?? null)
         : null;
       if (q.plantId && !plantName) return empty;
 
-      const and: Prisma.NotificationSendLogWhereInput[] = [];
-      if (q.event === 'CUSTOM') and.push({ category: 'CUSTOM' });
-      else if (q.event) {
-        const choice = LOG_EVENT_CHOICES.find((item) => item.value === q.event);
-        if (choice && choice.value !== 'CUSTOM') {
-          const byTitle = choice.prefixes.map((prefix) => ({ title: { startsWith: prefix } }));
-          and.push(
-            'matchEvent' in choice
-              ? { OR: [{ notification: { is: { event: choice.matchEvent } } }, ...byTitle] }
-              : { OR: byTitle },
-          );
-        } else {
-          const legacy = LOG_EVENT_PREFIXES.find((row) => row.event === q.event);
-          if (legacy) {
-            and.push({
-              OR: [
-                { notification: { is: { event: legacy.event } } },
-                ...legacy.prefixes.map((prefix) => ({ title: { startsWith: prefix } })),
-              ],
-            });
-          }
-        }
-      }
-      if (q.role) {
-        and.push({
-          OR: [
-            { sentTo: { startsWith: q.role, mode: 'insensitive' } },
-            { sentTo: { contains: `and ${q.role}`, mode: 'insensitive' } },
-          ],
-        });
-      }
-      if (q.plantId && plantName) {
-        and.push({
-          OR: [
-            { notification: { is: { plantId: q.plantId } } },
-            { title: { endsWith: `, ${plantName}` } },
-            { sentTo: { endsWith: `, ${plantName}` } },
-            { title: { contains: `(${plantName})` } },
-          ],
-        });
-      }
+      const stateWhere: Prisma.NotificationSendLogWhereInput = q.state
+        ? { state: q.state }
+        : q.failedOnly === 'true'
+          ? { state: { in: ['FAILED', 'SKIPPED'] } }
+          : {};
+
       const where: Prisma.NotificationSendLogWhereInput = {
         ...(q.category ? { category: q.category } : {}),
+        ...stateWhere,
         ...(q.channel ? { channel: q.channel } : {}),
-        ...(q.q ? { title: { contains: q.q, mode: 'insensitive' } } : {}),
-        ...(q.failedOnly === 'true'
-          ? { state: q.state ?? { in: ['FAILED', 'SKIPPED'] } }
-          : q.state
-            ? { state: q.state }
-            : {}),
         ...(q.from || q.to
           ? {
               at: {
@@ -186,32 +158,71 @@ export class NotificationControlService {
               },
             }
           : {}),
-        ...(and.length > 0 ? { AND: and } : {}),
       };
-      const [rows, total] = await Promise.all([
-        tx.notificationSendLog.findMany({
-          where,
-          orderBy: [{ at: 'desc' }, { id: 'desc' }],
-          skip: (q.page - 1) * q.pageSize,
-          take: q.pageSize,
-          include: { notification: { select: { event: true } } },
-        }),
-        tx.notificationSendLog.count({ where }),
-      ]);
+
+      const include = {
+        notification: { select: { event: true, plantId: true } },
+      } as const;
+
+      const mapRow = (
+        r: Prisma.NotificationSendLogGetPayload<{ include: typeof include }>,
+      ): SendLogRow => ({
+        id: r.id,
+        at: r.at.toISOString(),
+        category: r.category,
+        title: r.title,
+        sentTo: r.sentTo,
+        recipientCount: r.recipientCount,
+        channel: r.channel,
+        state: r.state,
+        error: r.error,
+        event: r.notification?.event ?? logEventFromTitle(r.title),
+      });
+
+      const hasDerivedFilters = Boolean(q.event || q.role || q.plantId || q.q);
+      if (!hasDerivedFilters) {
+        const [rows, total] = await Promise.all([
+          tx.notificationSendLog.findMany({
+            where,
+            include,
+            orderBy: [{ at: 'desc' }, { id: 'desc' }],
+            skip: (q.page - 1) * q.pageSize,
+            take: q.pageSize,
+          }),
+          tx.notificationSendLog.count({ where }),
+        ]);
+        return {
+          rows: rows.map(mapRow),
+          total,
+          page: q.page,
+          pageSize: q.pageSize,
+        };
+      }
+
+      const candidates = await tx.notificationSendLog.findMany({
+        where,
+        include,
+        orderBy: [{ at: 'desc' }, { id: 'desc' }],
+      });
+
+      const filtered = candidates.filter((r) => {
+        const mapped = mapRow(r);
+        if (q.q && !logSearchMatches(mapped, q.q)) return false;
+        if (q.event && !logEventMatches(mapped, q.event)) return false;
+        if (q.role && !logRoleMatches(r.sentTo, q.role)) return false;
+        if (q.plantId) {
+          const matchesPlant =
+            r.notification?.plantId === q.plantId ||
+            (plantName !== null && logPlantMatches(r, plantName));
+          if (!matchesPlant) return false;
+        }
+        return true;
+      });
+
+      const start = (q.page - 1) * q.pageSize;
       return {
-        rows: rows.map((r) => ({
-          id: r.id,
-          at: r.at.toISOString(),
-          category: r.category,
-          title: r.title,
-          sentTo: r.sentTo,
-          recipientCount: r.recipientCount,
-          channel: r.channel,
-          state: r.state,
-          error: r.error,
-          event: r.notification?.event ?? logEventFromTitle(r.title),
-        })),
-        total,
+        rows: filtered.slice(start, start + q.pageSize).map(mapRow),
+        total: filtered.length,
         page: q.page,
         pageSize: q.pageSize,
       };
@@ -269,39 +280,130 @@ export class NotificationControlService {
     });
   }
 
+  private async dispatchCustomNow(
+    tx: Tx,
+    actorId: string,
+    input: CustomNoticeInput,
+    ctx?: RequestContext,
+  ): Promise<NoticeOutcome> {
+    const r = await this.recipients(tx, input);
+    if (r.ids.length === 0) throw invalid('roleId', NOTIFICATION_MESSAGES.noRecipients);
+    const outcome = await this.notices.notify(tx, {
+      category: 'CUSTOM',
+      event: null,
+      customCategory: input.customCategory,
+      title: input.title,
+      body: input.message,
+      senderId: actorId,
+      plantId: input.plantId && input.plantId !== 'ALL' ? input.plantId : null,
+      recipients: r.ids,
+      canAcknowledge: input.canAcknowledge,
+      canReply: input.canReply,
+      ...(input.channels ? { channels: input.channels } : {}),
+      sentTo: r.label,
+    });
+    await this.audit.record(
+      {
+        action: AuditAction.CREATE,
+        entity: 'notification',
+        entityId: outcome.state === 'SENT' ? outcome.id : 'skipped',
+        actorId,
+        after: { title: input.title, recipients: r.ids.length, sentTo: r.label },
+        ...(ctx ? { ctx } : {}),
+      },
+      tx,
+    );
+    return outcome;
+  }
+
   async sendCustom(
     access: ResolvedAccess,
     input: CustomNoticeInput,
     ctx: RequestContext,
   ): Promise<NoticeOutcome> {
     return this.system(async (tx) => {
-      const r = await this.recipients(tx, input);
-      if (r.ids.length === 0) throw invalid('roleId', NOTIFICATION_MESSAGES.noRecipients);
-      const outcome = await this.notices.notify(tx, {
-        category: 'CUSTOM',
-        event: null,
-        customCategory: input.customCategory,
-        title: input.title,
-        body: input.message,
-        senderId: access.userId,
-        plantId: input.plantId && input.plantId !== 'ALL' ? input.plantId : null,
-        recipients: r.ids,
-        canAcknowledge: input.canAcknowledge,
-        canReply: input.canReply,
-        sentTo: r.label,
-      });
-      await this.audit.record(
-        {
-          action: AuditAction.CREATE,
-          entity: 'notification',
-          entityId: outcome.state === 'SENT' ? outcome.id : 'skipped',
+      if (input.scheduledAt) {
+        const scheduledMs = Date.parse(input.scheduledAt);
+        if (Number.isNaN(scheduledMs) || scheduledMs <= Date.now()) {
+          throw invalid('scheduledAt', 'Scheduled date and time must be in the future (IST).');
+        }
+        const r = await this.recipients(tx, input);
+        if (r.ids.length === 0) throw invalid('roleId', NOTIFICATION_MESSAGES.noRecipients);
+        const scheduleId = randomUUID();
+        const scheduledIso = new Date(scheduledMs).toISOString();
+        const storedPayload: ScheduledCustomNoticePayload = {
+          id: scheduleId,
           actorId: access.userId,
-          after: { title: input.title, recipients: r.ids.length, sentTo: r.label },
-          ctx,
-        },
-        tx,
-      );
-      return outcome;
+          scheduledAt: scheduledIso,
+          input: { ...input, scheduledAt: null },
+        };
+        await tx.appSetting.create({
+          data: {
+            key: `${SCHEDULED_CUSTOM_PREFIX}${scheduleId}`,
+            value: storedPayload as unknown as Prisma.InputJsonValue,
+            updatedById: access.userId,
+          },
+        });
+        await this.audit.record(
+          {
+            action: AuditAction.CREATE,
+            entity: 'scheduled_notification',
+            entityId: scheduleId,
+            actorId: access.userId,
+            after: {
+              title: input.title,
+              recipients: r.ids.length,
+              sentTo: r.label,
+              scheduledAt: scheduledIso,
+            },
+            ctx,
+          },
+          tx,
+        );
+        return {
+          state: 'SCHEDULED',
+          id: scheduleId,
+          recipients: r.ids.length,
+          scheduledAt: scheduledIso,
+        };
+      }
+
+      return this.dispatchCustomNow(tx, access.userId, input, ctx);
     });
+  }
+
+  /** Dispatch any scheduled custom notices whose scheduled instant has passed. */
+  async dispatchDueScheduled(now: Date = new Date()): Promise<number> {
+    const rows = await this.system((tx) =>
+      tx.appSetting.findMany({
+        where: { key: { startsWith: SCHEDULED_CUSTOM_PREFIX } },
+      }),
+    );
+    if (rows.length === 0) return 0;
+
+    let dispatched = 0;
+    const nowMs = now.getTime();
+    for (const row of rows) {
+      const payload = row.value as unknown as Partial<ScheduledCustomNoticePayload> | null;
+      const dueMs = payload?.scheduledAt ? Date.parse(payload.scheduledAt) : Number.NaN;
+      if (Number.isNaN(dueMs) || dueMs > nowMs) continue;
+
+      await this.system(async (tx) => {
+        const claimed = await tx.appSetting.deleteMany({ where: { key: row.key } });
+        if (claimed.count === 0) return;
+        const parsed = customNoticeSchema.safeParse(payload?.input);
+        if (!parsed.success || !payload?.actorId) return;
+        try {
+          await this.dispatchCustomNow(tx, payload.actorId, parsed.data);
+          dispatched += 1;
+        } catch (e: unknown) {
+          if (e instanceof AppError && e.code === ErrorCode.VALIDATION_FAILED) {
+            return;
+          }
+          throw e;
+        }
+      });
+    }
+    return dispatched;
   }
 }

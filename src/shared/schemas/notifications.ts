@@ -1,6 +1,7 @@
 // MAKEEN domain contract — identical copy in api/src/shared and web/src/shared.
 // Edit both copies together; CI (contract.yml) fails if they differ. See DECISIONS D-49.
 
+import { formatInTimeZone } from 'date-fns-tz';
 import { z } from 'zod';
 import {
   NOTIFICATION_CATEGORIES,
@@ -8,8 +9,18 @@ import {
   SEND_CHANNELS,
   SEND_STATES,
   type NotificationEvent,
+  type SendChannel,
+  type SendState,
 } from '../enums';
-import { addDays, isIsoDate, istToday, type IsoDate } from '../ist';
+import { formatNumber } from '../format';
+import {
+  IST_TIME_ZONE,
+  addDays,
+  formatDateTimeIst,
+  isIsoDate,
+  istToday,
+  type IsoDate,
+} from '../ist';
 import { FIELD_MESSAGES } from './field-values';
 
 export const NOTIFICATION_MESSAGES = {
@@ -152,6 +163,23 @@ const target = z
   .nullable()
   .optional();
 
+export const customNoticeChannelsSchema = z
+  .object({
+    inApp: z.boolean().default(true),
+    email: z.boolean().default(false),
+    whatsapp: z.boolean().default(false),
+  })
+  .superRefine((c, ctx) => {
+    if (!c.inApp && !c.email && !c.whatsapp) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['inApp'],
+        message: 'Select at least one channel',
+      });
+    }
+  });
+export type CustomNoticeChannels = z.infer<typeof customNoticeChannelsSchema>;
+
 /** Send custom notification (NOTIF-S1…S8). Read is always possible; Acknowledge / Reply optional. */
 export const customNoticeSchema = z
   .object({
@@ -163,6 +191,8 @@ export const customNoticeSchema = z
     message: text(5000, NOTIFICATION_MESSAGES.messageRequired),
     canAcknowledge: z.boolean().default(false),
     canReply: z.boolean().default(false),
+    channels: customNoticeChannelsSchema.optional(),
+    scheduledAt: z.iso.datetime({ offset: true }).nullable().optional(),
   })
   .superRefine((v, ctx) => {
     if (!v.roleId && !v.plantId && v.userIds.length === 0)
@@ -358,6 +388,65 @@ export function logPlantMatches(
     row.sentTo.endsWith(`, ${plantName}`) ||
     row.title.includes(`(${plantName})`)
   );
+}
+
+/** Formats a log timestamp for the Timing (IST) column (`1 Dec, 10:00`). */
+export function formatLogWhenIst(at: string | Date): string {
+  const dt = at instanceof Date ? at : new Date(at);
+  if (Number.isNaN(dt.getTime())) return '—';
+  return formatInTimeZone(dt, IST_TIME_ZONE, 'd MMM, HH:mm');
+}
+
+/** Formats channel + send outcome for the Channels column (e.g. `Email failed`). */
+export function formatLogChannelLabel(row: { channel: SendChannel; state: SendState }): string {
+  const ch = row.channel === 'IN_APP' ? 'In-app' : row.channel === 'EMAIL' ? 'Email' : 'SMS';
+  const st =
+    row.state === 'SENT'
+      ? 'sent'
+      : row.state === 'FAILED'
+        ? 'failed'
+        : row.state === 'QUEUED'
+          ? 'queued'
+          : 'skipped';
+  return `${ch} ${st}`;
+}
+
+/** Formats the Recipients column (`sentTo` with count when > 1). */
+export function formatLogRecipients(row: { sentTo: string; recipientCount: number }): string {
+  if (!row.sentTo) return '—';
+  return row.recipientCount > 1
+    ? `${row.sentTo} (${formatNumber(row.recipientCount, 0)})`
+    : row.sentTo;
+}
+
+/** True when a universal search query matches any visible column of a notification log row. */
+export function logSearchMatches(
+  row: {
+    at: string | Date;
+    category: string;
+    title: string;
+    sentTo: string;
+    recipientCount: number;
+    channel: SendChannel;
+    state: SendState;
+    error: string | null;
+    event?: NotificationEvent | null;
+  },
+  query: string,
+): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const dt = row.at instanceof Date ? row.at : new Date(row.at);
+  const fullIst = Number.isNaN(dt.getTime()) ? '' : formatDateTimeIst(dt);
+  return [
+    formatLogWhenIst(dt),
+    fullIst,
+    row.title,
+    logEventLabelForRow(row),
+    formatLogRecipients(row),
+    formatLogChannelLabel(row),
+    row.error ?? '',
+  ].some((field) => field.toLowerCase().includes(needle));
 }
 
 export const LOG_EVENT_FILTERS = [...NOTIFICATION_EVENTS, 'CUSTOM'] as const;
