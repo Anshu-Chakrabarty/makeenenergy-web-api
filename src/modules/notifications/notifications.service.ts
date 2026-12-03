@@ -17,7 +17,6 @@ import {
   type NoticeView,
   type NotificationCategory,
   type NotificationEvent,
-  type PersonOption,
   type UnreadCount,
 } from '../../shared';
 import { NoticeBus } from './notice-bus';
@@ -535,24 +534,6 @@ export class NotificationsService {
         canReply: true,
         sentTo: to.name,
       });
-    });
-  }
-
-  /** People a note can go to: active, working colleagues (name and designation only). */
-  async people(userId: string, q: string): Promise<PersonOption[]> {
-    return this.system(async (tx) => {
-      const users = await tx.user.findMany({
-        where: {
-          id: { not: userId },
-          loginStatus: 'ACTIVE',
-          workingStatus: 'WORKING',
-          ...(q ? { name: { contains: q, mode: 'insensitive' } } : {}),
-        },
-        select: { id: true, name: true, designation: true },
-        orderBy: { name: 'asc' },
-        take: 20,
-      });
-      return users.map((u) => ({ id: u.id, name: u.name, designation: u.designation }));
     });
   }
 }

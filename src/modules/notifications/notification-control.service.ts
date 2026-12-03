@@ -124,9 +124,21 @@ export class NotificationControlService {
 
   async sendLog(q: SendLogQuery): Promise<SendLogPage> {
     return this.system(async (tx) => {
+      const empty = {
+        rows: [],
+        total: 0,
+        page: q.page,
+        pageSize: q.pageSize,
+      };
       if (q.failedOnly === 'true' && q.state && q.state !== 'FAILED' && q.state !== 'SKIPPED') {
-        return { rows: [], total: 0, page: q.page, pageSize: q.pageSize };
+        return empty;
       }
+
+      const plantName = q.plantId
+        ? ((await tx.plant.findUnique({ where: { id: q.plantId }, select: { name: true } }))
+            ?.name ?? null)
+        : null;
+      if (q.plantId && !plantName) return empty;
 
       const stateWhere: Prisma.NotificationSendLogWhereInput = q.state
         ? { state: q.state }
@@ -186,11 +198,6 @@ export class NotificationControlService {
           pageSize: q.pageSize,
         };
       }
-
-      const plantName = q.plantId
-        ? ((await tx.plant.findUnique({ where: { id: q.plantId }, select: { name: true } }))
-            ?.name ?? null)
-        : null;
 
       const candidates = await tx.notificationSendLog.findMany({
         where,

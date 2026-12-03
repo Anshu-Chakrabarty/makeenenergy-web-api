@@ -567,7 +567,7 @@ describe('grid: column filters, search, sort (read-only over the seeded October)
     ws.eachRow((row, n) => {
       const v = text(row.getCell(1).value);
       if (v.startsWith('Total (')) totalsRow = n;
-      if (v.includes('Physical stock (MT) ≥ 200')) header = v;
+      if (v.includes('Physical Stock ≥ 200')) header = v;
     });
     const t = ws.getRow(totalsRow);
     expect(text(t.getCell(1).value)).toBe(`Total (${String(page.totals.rows)} rows)`);

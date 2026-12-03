@@ -155,8 +155,6 @@ export const personNoteSchema = z.object({
 });
 export type PersonNoteInput = z.infer<typeof personNoteSchema>;
 
-export const peopleSearchSchema = z.object({ q: z.string().trim().max(60).default('') });
-
 export const eventConfigSchema = z.object({ enabled: z.boolean(), emailEnabled: z.boolean() });
 
 /** `ALL` = “All roles” / “All plants”; absent = not chosen. */
