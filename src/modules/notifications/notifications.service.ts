@@ -45,6 +45,8 @@ export interface NoticeInput {
   recipients: readonly string[];
   canAcknowledge?: boolean;
   canReply?: boolean;
+  /** Explicit delivery channels (used by custom notices; defaults to inApp only). */
+  channels?: { inApp?: boolean; email?: boolean; whatsapp?: boolean };
   /** Idempotency key: a second notice with the same key is never raised (NOTIF-J1). */
   dedupeKey?: string;
   /** “Sent to” text for the Last sends log, e.g. “Plant Manager, HPCL Yediyur”. */
@@ -53,6 +55,7 @@ export interface NoticeInput {
 
 export type NoticeOutcome =
   | { state: 'SENT'; id: string; recipients: number }
+  | { state: 'SCHEDULED'; id: string; recipients: number; scheduledAt: string }
   | { state: 'SKIPPED'; reason: 'EVENT_OFF' | 'NO_RECIPIENTS' }
   | { state: 'DUPLICATE' };
 
@@ -116,12 +119,23 @@ export class NotificationsService {
     const id = inserted[0]?.id;
     if (!id) return { state: 'DUPLICATE' };
     const userIds = people.map((p) => p.id);
+    const sendInApp = n.channels?.inApp ?? true;
+    const sendEmail = (config?.emailEnabled ?? false) || (n.channels?.email ?? false);
+    const now = new Date();
     await tx.notificationRecipient.createMany({
-      data: userIds.map((userId) => ({ notificationId: id, userId })),
+      data: userIds.map((userId) => ({
+        notificationId: id,
+        userId,
+        ...(sendInApp ? {} : { readAt: now }),
+      })),
     });
-    await this.log(tx, id, n, userIds.length, 'IN_APP', 'SENT', null);
-    if (config?.emailEnabled) await this.log(tx, id, n, userIds.length, 'EMAIL', 'QUEUED', null);
-    await this.bus.signal(tx, userIds);
+    if (sendInApp) {
+      await this.log(tx, id, n, userIds.length, 'IN_APP', 'SENT', null);
+      await this.bus.signal(tx, userIds);
+    }
+    if (sendEmail) {
+      await this.log(tx, id, n, userIds.length, 'EMAIL', 'QUEUED', null);
+    }
     return { state: 'SENT', id, recipients: userIds.length };
   }
 

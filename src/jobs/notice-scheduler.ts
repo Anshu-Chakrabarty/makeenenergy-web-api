@@ -9,6 +9,7 @@ import { ENV } from '../config/config.module';
 import type { Env } from '../config/env.schema';
 import { DailyNoticesJob } from '../modules/notifications/daily-notices';
 import { EmailOutbox } from '../modules/notifications/email-outbox';
+import { NotificationControlService } from '../modules/notifications/notification-control.service';
 import { addDays, istToday } from '../shared';
 
 const OUTBOX_EVERY_MS = 15_000;
@@ -38,6 +39,7 @@ export class NoticeScheduler implements OnApplicationBootstrap, OnApplicationShu
     @Inject(ENV) private readonly env: Env,
     private readonly job: DailyNoticesJob,
     private readonly mail: EmailOutbox,
+    private readonly control: NotificationControlService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -75,11 +77,12 @@ export class NoticeScheduler implements OnApplicationBootstrap, OnApplicationShu
     if (this.flushing) return;
     this.flushing = true;
     try {
+      await this.control.dispatchDueScheduled();
       while ((await this.mail.flush()) > 0) {
         /* keep sending while there is a backlog */
       }
     } catch (e: unknown) {
-      this.log.error(`Email outbox failed: ${e instanceof Error ? e.message : String(e)}`);
+      this.log.error(`Scheduled/email flush failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       this.flushing = false;
     }
