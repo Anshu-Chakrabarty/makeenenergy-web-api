@@ -895,7 +895,21 @@ export interface ReviewFile {
   what: string;
 }
 
-export interface ReviewPack {
+export interface ReviewPackTotals {
+  plants: number;
+  filed: number;
+  stockGainLoss: string | null;
+  eldPctAverage: string | null;
+  oldPctAverage: string | null;
+  breakdownMinutes: string | null;
+  marketReturns: string | null;
+  accuracyZeroAverage: string | null;
+  lapseDay: string | null;
+  lapseMonth: string | null;
+  lapseYear: string | null;
+}
+
+export interface ReviewPack extends Page<ReviewPackRow> {
   kind: 'DAY' | 'MONTH';
   /** `yyyy-MM-dd` (day pack) or `yyyy-MM` (month pack). */
   period: string;
@@ -908,6 +922,8 @@ export interface ReviewPack {
     licencesExpired: number;
   };
   rows: ReviewPackRow[];
+  /** Aggregates for all rows matching the current server-side search and filters (not just this page). */
+  totals: ReviewPackTotals;
   /** All-plants Cumulative Daily Summary from the 1st of the month up to the period (MR-7). */
   summary: { from: string; to: string; approvedDays: number; items: CumulativeDailySummary };
   files: ReviewFile[];

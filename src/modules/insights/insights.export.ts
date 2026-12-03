@@ -175,7 +175,7 @@ export class InsightsExport {
     layout: ReviewLayout,
     ctx: RequestContext,
   ): Promise<ReportFile> {
-    const p = await this.review.pack(access, q);
+    const p = await this.review.pack(access, { ...q, page: 1, pageSize: 200 });
     const label =
       p.kind === 'DAY'
         ? `Day pack · ${formatDate(p.period)}`
