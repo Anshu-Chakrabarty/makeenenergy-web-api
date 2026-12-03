@@ -11,11 +11,17 @@ import type { RequestContext } from '../../common/security/request-context';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService, type Tx } from '../../prisma/prisma.service';
 import {
+  INTERNAL_TESTING_LICENCE_TYPES,
+  LICENCE_STATUS_LABEL,
   LICENCE_STATUS_RANK,
+  LICENCE_TYPE_LABEL,
   OPERATIONS_MESSAGES,
+  RENEWAL_FREQUENCY_LABEL,
   istToday,
   licenceCategoryOf,
   licenceStatus,
+  type GridFilter,
+  type GridSort,
   type LicenceCards,
   type LicenceDetail,
   type LicenceFilter,
@@ -49,6 +55,128 @@ const invalid = (path: string, message: string): AppError =>
   new AppError(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, 'Some fields are not valid.', [
     { path, message },
   ]);
+
+function textValueFor(row: LicenceRow, field: string): string | null {
+  switch (field) {
+    case 'plant':
+      return row.plant.name;
+    case 'licenceType':
+      return LICENCE_TYPE_LABEL[row.licenceType];
+    case 'item':
+      return row.item.title;
+    case 'docRef':
+      return row.docRef;
+    case 'frequency':
+      return RENEWAL_FREQUENCY_LABEL[row.frequency];
+    default:
+      return null;
+  }
+}
+
+function matchesText(raw: string | null, f: GridFilter): boolean {
+  const val = (raw ?? '').trim();
+  const q = (f.value ?? '').trim().toLowerCase();
+  switch (f.op) {
+    case 'contains':
+      return val.toLowerCase().includes(q);
+    case 'equals':
+      return val.toLowerCase() === q;
+    case 'startsWith':
+      return val.toLowerCase().startsWith(q);
+    case 'blank':
+      return val === '';
+    case 'notBlank':
+      return val !== '';
+    default:
+      return true;
+  }
+}
+
+function matchesDate(raw: string | null, f: GridFilter): boolean {
+  if (!raw) return false;
+  const v = f.value ?? '';
+  switch (f.op) {
+    case 'eq':
+      return raw === v;
+    case 'before':
+      return raw < v;
+    case 'after':
+      return raw > v;
+    case 'between':
+      return raw >= v && raw <= (f.value2 ?? v);
+    default:
+      return true;
+  }
+}
+
+function matchesGridFilter(row: LicenceRow, f: GridFilter): boolean {
+  if (f.field === 'status') return f.values ? f.values.includes(row.status) : true;
+  if (f.field === 'startDate') return matchesDate(row.startDate, f);
+  if (f.field === 'endDate') return matchesDate(row.endDate, f);
+  return matchesText(textValueFor(row, f.field), f);
+}
+
+function matchesSearch(row: LicenceRow, q: string): boolean {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  return [
+    row.plant.name,
+    row.plant.code,
+    LICENCE_TYPE_LABEL[row.licenceType],
+    row.item.title,
+    row.docRef ?? '',
+    RENEWAL_FREQUENCY_LABEL[row.frequency],
+    LICENCE_STATUS_LABEL[row.status],
+  ].some((s) => s.toLowerCase().includes(needle));
+}
+
+function defaultCompare(a: LicenceRow, b: LicenceRow): number {
+  return (
+    LICENCE_STATUS_RANK[a.status] - LICENCE_STATUS_RANK[b.status] ||
+    (a.endDate ?? '9999').localeCompare(b.endDate ?? '9999') ||
+    a.plant.name.localeCompare(b.plant.name) ||
+    a.item.title.localeCompare(b.item.title)
+  );
+}
+
+function sortValueFor(row: LicenceRow, field: string): string | number | null {
+  switch (field) {
+    case 'plant':
+      return row.plant.name;
+    case 'licenceType':
+      return LICENCE_TYPE_LABEL[row.licenceType];
+    case 'item':
+      return row.item.title;
+    case 'docRef':
+      return row.docRef;
+    case 'startDate':
+      return row.startDate;
+    case 'endDate':
+      return row.endDate;
+    case 'frequency':
+      return RENEWAL_FREQUENCY_LABEL[row.frequency];
+    case 'status':
+      return LICENCE_STATUS_RANK[row.status];
+    default:
+      return null;
+  }
+}
+
+function compareRows(a: LicenceRow, b: LicenceRow, sort: GridSort | undefined): number {
+  if (!sort) return defaultCompare(a, b);
+  const va = sortValueFor(a, sort.field);
+  const vb = sortValueFor(b, sort.field);
+  if (va === null || vb === null) {
+    if (va !== vb) return va === null ? 1 : -1;
+    return defaultCompare(a, b);
+  }
+  const cmp =
+    typeof va === 'number' && typeof vb === 'number'
+      ? va - vb
+      : String(va).localeCompare(String(vb));
+  if (cmp !== 0) return sort.dir === 'asc' ? cmp : -cmp;
+  return defaultCompare(a, b);
+}
 
 const licenceSelect = {
   id: true,
@@ -138,33 +266,47 @@ export class LicencesService {
     need: PlantNeed,
   ): Promise<{ rows: LicenceRow[]; cards: LicenceCards }> {
     const scope = plantFilter(access, f.plantId, need);
+    const typeFilter = f.licenceType
+      ? f.licenceType === 'INTERNAL_TESTING'
+        ? { licenceType: { in: [...INTERNAL_TESTING_LICENCE_TYPES] } }
+        : { licenceType: f.licenceType }
+      : {};
     const records = await tx.licence.findMany({
       where: {
-        category: f.category,
+        ...(f.category ? { category: f.category } : {}),
         ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
         plant: { deletedAt: null },
-        ...(f.licenceType ? { licenceType: f.licenceType } : {}),
+        frequency: { not: 'NA' },
+        ...typeFilter,
       },
       select: licenceSelect,
     });
     const today = istToday();
-    const all = records.map((r) => toLicenceRow(r, today));
-    const n = (s: LicenceRow['status']): number => all.filter((r) => r.status === s).length;
+    const all = records.map((r) => toLicenceRow(r, today)).filter((r) => r.status !== 'NA');
+    const nonStatusFilters = f.filters.filter((x) => x.field !== 'status');
+    const withoutStatus = all.filter(
+      (r) =>
+        (!f.q || matchesSearch(r, f.q)) &&
+        nonStatusFilters.every((flt) => matchesGridFilter(r, flt)),
+    );
+    const n = (s: LicenceRow['status']): number =>
+      withoutStatus.filter((r) => r.status === s).length;
     const cards: LicenceCards = {
-      total: all.length,
+      total: withoutStatus.length,
       active: n('ACTIVE'),
       expired: n('EXPIRED'),
       due: n('DUE'),
       na: n('NA'),
       notInitiated: n('NOT_INITIATED'),
     };
-    const rows = (f.status ? all.filter((r) => r.status === f.status) : all).sort(
-      (a, b) =>
-        LICENCE_STATUS_RANK[a.status] - LICENCE_STATUS_RANK[b.status] ||
-        (a.endDate ?? '9999').localeCompare(b.endDate ?? '9999') ||
-        a.plant.name.localeCompare(b.plant.name) ||
-        a.item.title.localeCompare(b.item.title),
-    );
+    const statusGridFilters = f.filters.filter((x) => x.field === 'status');
+    const rows = withoutStatus
+      .filter(
+        (r) =>
+          (!f.status || r.status === f.status) &&
+          statusGridFilters.every((flt) => matchesGridFilter(r, flt)),
+      )
+      .sort((a, b) => compareRows(a, b, f.sort));
     return { rows, cards };
   }
 

@@ -15,8 +15,9 @@ import {
   type EquipmentType,
 } from '../enums';
 import { financialYearOf, isIsoDate, istToday } from '../ist';
-import { CHECK_STATUSES, LICENCE_STATUSES } from '../rules/operations';
+import { CHECK_STATUSES, VISIBLE_LICENCE_STATUSES } from '../rules/operations';
 import { FIELD_MESSAGES, decimalValue, intValue, textValue } from './field-values';
+import { gridQueryShape, type GridFieldMap } from './grid';
 
 export const OPERATIONS_MESSAGES = {
   plantNameRequired: 'Enter the plant name.',
@@ -300,12 +301,36 @@ export const licenceSaveSchema = z
   .superRefine(checkDates);
 export type LicenceSaveInput = z.infer<typeof licenceSaveSchema>;
 
-/** Licences table filters (BTN-P7): tab, plant, licence type, status. */
+export const LICENCE_TYPE_FILTERS = [...LICENCE_TYPES, 'INTERNAL_TESTING'] as const;
+export type LicenceTypeFilter = (typeof LICENCE_TYPE_FILTERS)[number];
+
+/** Types grouped under the "Internal Testing" filter option. */
+export const INTERNAL_TESTING_LICENCE_TYPES: readonly (typeof LICENCE_TYPES)[number][] = [
+  'SAFETY_CALIBRATION',
+  'ELECTRICAL_CALIBRATION',
+  'MAINTENANCE_CALIBRATION',
+];
+
+/** Columns of the License Management grid that can be filtered and sorted. */
+export const LICENCE_GRID_FIELDS = {
+  plant: { kind: 'text', label: 'Plant name' },
+  licenceType: { kind: 'text', label: 'Licence type' },
+  item: { kind: 'text', label: 'Title / item' },
+  docRef: { kind: 'text', label: 'Doc reference' },
+  startDate: { kind: 'date', label: 'Start date' },
+  endDate: { kind: 'date', label: 'End date' },
+  frequency: { kind: 'text', label: 'Frequency' },
+  status: { kind: 'enum', options: VISIBLE_LICENCE_STATUSES, label: 'Status' },
+} as const satisfies GridFieldMap;
+export type LicenceGridField = keyof typeof LICENCE_GRID_FIELDS;
+
+/** Licences table filters (BTN-P7): optional category, plant, licence type, status, plus grid filters/search/sort. */
 export const licenceQuerySchema = z.object({
-  category: z.enum(LICENCE_CATEGORIES),
+  ...gridQueryShape(LICENCE_GRID_FIELDS),
+  category: z.enum(LICENCE_CATEGORIES).optional(),
   plantId: z.uuid().optional(),
-  licenceType: z.enum(LICENCE_TYPES).optional(),
-  status: z.enum(LICENCE_STATUSES).optional(),
+  licenceType: z.enum(LICENCE_TYPE_FILTERS).optional(),
+  status: z.enum(VISIBLE_LICENCE_STATUSES).optional(),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(50),
 });
