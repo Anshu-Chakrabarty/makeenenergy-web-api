@@ -276,13 +276,12 @@ export class LicencesService {
         ...(f.category ? { category: f.category } : {}),
         ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
         plant: { deletedAt: null },
-        frequency: { not: 'NA' },
         ...typeFilter,
       },
       select: licenceSelect,
     });
     const today = istToday();
-    const all = records.map((r) => toLicenceRow(r, today)).filter((r) => r.status !== 'NA');
+    const all = records.map((r) => toLicenceRow(r, today));
     const nonStatusFilters = f.filters.filter((x) => x.field !== 'status');
     const withoutStatus = all.filter(
       (r) =>

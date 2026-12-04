@@ -15,7 +15,7 @@ import {
   type EquipmentType,
 } from '../enums';
 import { financialYearOf, isIsoDate, istToday } from '../ist';
-import { CHECK_STATUSES, VISIBLE_LICENCE_STATUSES } from '../rules/operations';
+import { CHECK_STATUSES, LICENCE_STATUSES } from '../rules/operations';
 import { FIELD_MESSAGES, decimalValue, intValue, textValue } from './field-values';
 import { gridQueryShape, type GridFieldMap } from './grid';
 
@@ -320,7 +320,7 @@ export const LICENCE_GRID_FIELDS = {
   startDate: { kind: 'date', label: 'Start date' },
   endDate: { kind: 'date', label: 'End date' },
   frequency: { kind: 'text', label: 'Frequency' },
-  status: { kind: 'enum', options: VISIBLE_LICENCE_STATUSES, label: 'Status' },
+  status: { kind: 'enum', options: LICENCE_STATUSES, label: 'Status' },
 } as const satisfies GridFieldMap;
 export type LicenceGridField = keyof typeof LICENCE_GRID_FIELDS;
 
@@ -330,7 +330,7 @@ export const licenceQuerySchema = z.object({
   category: z.enum(LICENCE_CATEGORIES).optional(),
   plantId: z.uuid().optional(),
   licenceType: z.enum(LICENCE_TYPE_FILTERS).optional(),
-  status: z.enum(VISIBLE_LICENCE_STATUSES).optional(),
+  status: z.enum(LICENCE_STATUSES).optional(),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(50),
 });
