@@ -467,6 +467,30 @@ describe('Licences (LIC-*, CARD-7, BTN-P7)', () => {
         ),
       ).toBe(true);
     }
+
+    const merged = (await call(admin, 'get', '/api/licences?pageSize=200').expect(200))
+      .body as LicencePage;
+    const statutory = (
+      await call(admin, 'get', '/api/licences?category=STATUTORY&pageSize=200').expect(200)
+    ).body as LicencePage;
+    const internal = (
+      await call(admin, 'get', '/api/licences?category=INTERNAL&pageSize=200').expect(200)
+    ).body as LicencePage;
+    expect(merged.total).toBe(statutory.total + internal.total);
+    expect(merged.cards.total).toBe(statutory.cards.total + internal.cards.total);
+
+    const internalTesting = (
+      await call(admin, 'get', '/api/licences?licenceType=INTERNAL_TESTING&pageSize=200').expect(
+        200,
+      )
+    ).body as LicencePage;
+    expect(
+      internalTesting.rows.every((r) =>
+        ['SAFETY_CALIBRATION', 'ELECTRICAL_CALIBRATION', 'MAINTENANCE_CALIBRATION'].includes(
+          r.licenceType,
+        ),
+      ),
+    ).toBe(true);
   });
 
   it('save: the item must match the type; status is set by the system (Due in the window)', async () => {
