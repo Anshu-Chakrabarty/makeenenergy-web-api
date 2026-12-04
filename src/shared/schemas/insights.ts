@@ -103,7 +103,11 @@ export const REVIEW_GRID_FIELDS = {
   marketReturns: { kind: 'number', scale: 0, label: 'Market returns' },
   accuracyZero: { kind: 'number', scale: 2, label: 'Accuracy 0 gms %' },
   exceptionText: { kind: 'text', label: 'Exception highlight' },
-  exceptionStatus: { kind: 'enum', options: ['NOT_INITIATED', 'PARTIAL', 'PENDING', 'COMPLETED'], label: 'Exception status' },
+  exceptionStatus: {
+    kind: 'enum',
+    options: ['NOT_INITIATED', 'PARTIAL', 'PENDING', 'COMPLETED'],
+    label: 'Exception status',
+  },
   lapseDay: { kind: 'number', scale: 0, label: 'Lapse days' },
   lapseMonth: { kind: 'number', scale: 0, label: 'Lapse months' },
   lapseYear: { kind: 'number', scale: 0, label: 'Lapse years' },
