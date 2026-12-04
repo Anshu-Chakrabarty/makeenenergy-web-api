@@ -34,6 +34,10 @@ import {
   type ReviewPack,
   type ReviewPackQuery,
   type ReviewPackRow,
+  type GridFilter,
+  type GridSort,
+  REVIEW_GRID_FIELDS,
+  type ReviewPackTotals,
 } from '../../shared';
 import { PrismaService, type Tx } from '../../prisma/prisma.service';
 import type { ResolvedAccess } from '../access/access.service';
@@ -94,6 +98,124 @@ const summarySelect = {
 } as Prisma.DailyMisSelect;
 
 const key = (plantId: string, day: string): string => `${plantId}|${day}`;
+
+/** Values exposed by the Management Review grid. Keep these keys aligned with REVIEW_GRID_FIELDS. */
+function reviewGridValue(row: ReviewPackRow, field: string): string | number | null {
+  switch (field) {
+    case 'plant': return row.plant.name;
+    case 'status': return row.status ?? '';
+    case 'stockGainLoss': return row.daily?.stockGainLoss ?? null;
+    case 'eldPct': return row.daily?.eldPct ?? null;
+    case 'oldPct': return row.daily?.oldPct ?? null;
+    case 'breakdownMinutes': return row.daily?.breakdownMinutes ?? null;
+    case 'marketReturns': return row.daily?.marketReturns ?? null;
+    case 'accuracyZero': return row.daily?.accuracyZero ?? null;
+    case 'exceptionText': return row.exception.text;
+    case 'exceptionStatus': return row.exception.status;
+    case 'lapseDay': return row.lapse.day;
+    case 'lapseMonth': return row.lapse.month;
+    case 'lapseYear': return row.lapse.year;
+    default: return null;
+  }
+}
+
+function reviewFilterMatches(row: ReviewPackRow, filter: GridFilter): boolean {
+  const raw = reviewGridValue(row, filter.field);
+  const value = raw === null ? '' : String(raw);
+  const target = filter.value ?? '';
+  if (filter.op === 'blank') return value.trim() === '';
+  if (filter.op === 'notBlank') return value.trim() !== '';
+  if (filter.op === 'in') return (filter.values ?? []).includes(value);
+  const def = REVIEW_GRID_FIELDS[filter.field as keyof typeof REVIEW_GRID_FIELDS];
+  if (def?.kind === 'number') {
+    if (value === '') return false;
+    const n = Number(value);
+    const a = Number(target);
+    const b = Number(filter.value2 ?? '0');
+    switch (filter.op) {
+      case 'eq': return n === a;
+      case 'ne': return n !== a;
+      case 'gt': return n > a;
+      case 'gte': return n >= a;
+      case 'lt': return n < a;
+      case 'lte': return n <= a;
+      case 'between': return n >= a && n <= b;
+      default: return false;
+    }
+  }
+  const actual = value.toLocaleLowerCase();
+  const expected = target.toLocaleLowerCase();
+  switch (filter.op) {
+    case 'contains': return actual.includes(expected);
+    case 'equals': return actual === expected;
+    case 'startsWith': return actual.startsWith(expected);
+    default: return false;
+  }
+}
+
+function average(values: Array<string | number | null | undefined>, decimals: number): string | null {
+  const numbers = values
+    .filter((value): value is string | number => value !== null && value !== undefined && value !== '')
+    .map(Number)
+    .filter(Number.isFinite);
+  if (!numbers.length) return null;
+  return (numbers.reduce((sum, value) => sum + value, 0) / numbers.length).toFixed(decimals);
+}
+
+function total(values: Array<string | number | null | undefined>, decimals: number): string | null {
+  const numbers = values
+    .filter((value): value is string | number => value !== null && value !== undefined && value !== '')
+    .map(Number)
+    .filter(Number.isFinite);
+  if (!numbers.length) return null;
+  return numbers.reduce((sum, value) => sum + value, 0).toFixed(decimals);
+}
+
+function reviewRowsForGrid(
+  source: ReviewPackRow[],
+  q: { q?: string; filters: GridFilter[]; sort?: GridSort; page: number; pageSize: number },
+): { rows: ReviewPackRow[]; total: number; totals: ReviewPackTotals } {
+  let rows = source;
+  const term = q.q?.trim().toLocaleLowerCase();
+  if (term) {
+    rows = rows.filter((row) => [row.plant.name, row.plant.code, ...Object.keys(REVIEW_GRID_FIELDS).map((field) => reviewGridValue(row, field) ?? '')]
+      .some((value) => String(value).toLocaleLowerCase().includes(term)));
+  }
+  if (q.filters.length) rows = rows.filter((row) => q.filters.every((filter) => reviewFilterMatches(row, filter)));
+  if (q.sort) {
+    const { field, dir } = q.sort;
+    rows = [...rows].sort((a, b) => {
+      const av = reviewGridValue(a, field);
+      const bv = reviewGridValue(b, field);
+      if (av === null || av === '') return bv === null || bv === '' ? 0 : 1;
+      if (bv === null || bv === '') return -1;
+      const def = REVIEW_GRID_FIELDS[field as keyof typeof REVIEW_GRID_FIELDS];
+      const result = def?.kind === 'number'
+        ? Number(av) - Number(bv)
+        : String(av).localeCompare(String(bv), undefined, { sensitivity: 'base' });
+      return dir === 'asc' ? result : -result;
+    });
+  } else {
+    rows = [...rows].sort((a, b) => a.plant.name.localeCompare(b.plant.name));
+  }
+  const count = rows.length;
+  const totals: ReviewPackTotals = {
+    plants: count,
+    filed: rows.filter((row) => row.status !== null).length,
+    stockGainLoss: total(rows.map((row) => row.daily?.stockGainLoss), 3),
+    eldPctAverage: average(rows.map((row) => row.daily?.eldPct), 2),
+    oldPctAverage: average(rows.map((row) => row.daily?.oldPct), 2),
+    breakdownMinutes: total(rows.map((row) => row.daily?.breakdownMinutes), 0),
+    marketReturns: total(rows.map((row) => row.daily?.marketReturns), 0),
+    accuracyZeroAverage: average(rows.map((row) => row.daily?.accuracyZero), 2),
+    lapseDay: total(rows.map((row) => row.lapse.day), 0),
+    lapseMonth: total(rows.map((row) => row.lapse.month), 0),
+    lapseYear: total(rows.map((row) => row.lapse.year), 0),
+  };
+  const start = (q.page - 1) * q.pageSize;
+  return { rows: rows.slice(start, start + q.pageSize), total: count, totals };
+}
+
 
 export function dailyHighlight(r: DailyRecord): DailyHighlight {
   return {
@@ -169,7 +291,7 @@ const invalid = (path: string, message: string): AppError =>
  */
 @Injectable()
 export class ReviewService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   private asActor<T>(access: ResolvedAccess, fn: (tx: Tx) => Promise<T>): Promise<T> {
     return this.prisma.runAs({ userId: access.userId, isAdmin: access.isAdmin }, fn);
@@ -285,6 +407,7 @@ export class ReviewService {
         select: summarySelect,
       });
 
+      const gridPage = reviewRowsForGrid(rows, q);
       return {
         kind,
         period: kind === 'DAY' ? from : (q.month ?? monthOf(from)),
@@ -296,7 +419,11 @@ export class ReviewService {
           licencesDue,
           licencesExpired,
         },
-        rows,
+        rows: gridPage.rows,
+        total: gridPage.total,
+        totals: gridPage.totals,
+        page: q.page,
+        pageSize: q.pageSize,
         summary: {
           from: summaryFrom,
           to,
@@ -361,20 +488,20 @@ export class ReviewService {
         ? exceptionText(open, lineCount)
         : lapse.month > 0
           ? {
-              text: `${EXCEPTION_TEXT.notSubmitted} on ${String(lapse.month)} day${lapse.month === 1 ? '' : 's'}`,
-              status: 'NOT_INITIATED' as const,
-              id: null,
-            }
+            text: `${EXCEPTION_TEXT.notSubmitted} on ${String(lapse.month)} day${lapse.month === 1 ? '' : 's'}`,
+            status: 'NOT_INITIATED' as const,
+            id: null,
+          }
           : { text: EXCEPTION_TEXT.clean, status: 'COMPLETED' as const, id: null };
       const monthlyHighlight: MonthlyHighlight | null = m
         ? {
-            production: summary.totalProduction,
-            electricity: pair(m.ebUnits, m.dgUnits),
-            diesel: pair(m.dieselDg, m.dieselFireEngine),
-            costPerMt: fixed(m.operatingCostPerMt, 2),
-            tenderCostPerMt: fixed(m.tenderCostPerMt, 2),
-            status: m.status,
-          }
+          production: summary.totalProduction,
+          electricity: pair(m.ebUnits, m.dgUnits),
+          diesel: pair(m.dieselDg, m.dieselFireEngine),
+          costPerMt: fixed(m.operatingCostPerMt, 2),
+          tenderCostPerMt: fixed(m.tenderCostPerMt, 2),
+          status: m.status,
+        }
         : null;
       return {
         plant: p,
@@ -533,9 +660,12 @@ export class ReviewService {
       },
       { measure: 'Breakdown minutes', values: val((h) => h.breakdownMinutes) },
       { measure: 'Market returns', values: val((h) => h.marketReturns) },
-      { measure: 'Accuracy — 0 gms %', values: val((h) => h.accuracyZero) },
+      { measure: 'Filling accuracy — 0 gm (%)', values: val((h) => h.accuracyZero) },
       { measure: 'Exception', values: cols.map((c) => c.exception) },
-      { measure: 'Lapse (month)', values: cols.map((c) => String(c.lapseMonth)) },
+      {
+        measure: 'Exception submission gap (days)',
+        values: cols.map((c) => String(c.lapseMonth)),
+      },
     ];
   }
 }
