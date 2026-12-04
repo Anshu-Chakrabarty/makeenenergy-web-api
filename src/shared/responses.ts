@@ -720,7 +720,7 @@ export interface NoticeView {
   category: NotificationCategory;
   event: NotificationEvent | null;
   customCategory: string | null;
-  /** MIS / Exceptions / Licence / Audit / Other — from the linked row (D-137). */
+  /** Topic inferred from the linked record for inbox filtering. */
   topic: NoticeTopic;
   title: string;
   body: string;
@@ -739,10 +739,7 @@ export interface NoticeView {
   isReply: boolean;
 }
 
-/**
- * Inbox counts (D-137) over the chosen dates and search, before the topic and Read filters, so
- * each topic chip shows how many it would list.
- */
+/** Inbox counts by read state and topic (D-137). */
 export interface InboxCards {
   all: number;
   unread: number;
@@ -780,7 +777,7 @@ export interface SendLogRow {
   channel: SendChannel;
   state: SendState;
   error: string | null;
-  /** The eight-event code when the subject or the linked notice names one. */
+  /** Event code when this send came from an official notice. */
   event: NotificationEvent | null;
 }
 

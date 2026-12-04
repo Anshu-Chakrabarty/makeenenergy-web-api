@@ -59,7 +59,7 @@ export const DASHBOARD_MODULE_LABEL: Readonly<Record<DashboardModule, string>> =
   DAILY_MIS: 'Daily MIS',
   MONTHLY_MIS: 'Monthly MIS',
   DAILY_EXCEPTIONS: 'Daily Exceptions',
-  LICENCES: 'Licences',
+  LICENCES: 'Licenses',
   AUDIT: 'Audit',
 };
 

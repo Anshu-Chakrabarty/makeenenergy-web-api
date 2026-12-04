@@ -44,7 +44,7 @@ export const NOTIFICATION_EVENT_LABEL: Readonly<Record<NotificationEvent, string
   REPORT_SUBMITTED: 'Report submitted',
   EXCEPTION_RAISED: 'Daily Exception flagged',
   REPORT_DECIDED: 'Report decision',
-  LICENCE_DUE: 'Licence reminder',
+  LICENCE_DUE: 'License reminder',
   AUDIT_OVERDUE: 'Audit observation overdue',
   ACCESS_CHANGED: 'Access changed',
   PASSWORD_OTP: 'Password code',
@@ -56,7 +56,7 @@ export const NOTIFICATION_EVENT_RECEIVERS: Readonly<Record<NotificationEvent, st
   REPORT_SUBMITTED: 'Plant Manager of the plant',
   EXCEPTION_RAISED: 'Plant Manager of the plant',
   REPORT_DECIDED: 'The person who entered it',
-  LICENCE_DUE: 'Remind list on the licence',
+  LICENCE_DUE: 'Remind list on the license',
   AUDIT_OVERDUE: 'Plant Manager of the plant',
   ACCESS_CHANGED: 'That person and the Plant Manager',
   PASSWORD_OTP: 'The person (KEKA mobile or email, as chosen)',
@@ -88,7 +88,7 @@ export type NoticeTopic = (typeof NOTICE_TOPICS)[number];
 export const NOTICE_TOPIC_LABEL: Readonly<Record<NoticeTopic, string>> = {
   MIS: 'MIS',
   EXCEPTION: 'Exceptions',
-  LICENCE: 'Licence',
+  LICENCE: 'License',
   AUDIT: 'Audit',
   OTHER: 'Other',
 };
@@ -154,6 +154,8 @@ export const personNoteSchema = z.object({
   message: text(2000, NOTIFICATION_MESSAGES.messageRequired),
 });
 export type PersonNoteInput = z.infer<typeof personNoteSchema>;
+
+export const peopleSearchSchema = z.object({ q: z.string().trim().max(60).default('') });
 
 export const eventConfigSchema = z.object({ enabled: z.boolean(), emailEnabled: z.boolean() });
 
@@ -279,12 +281,12 @@ export const LOG_EVENT_CHOICES = [
   },
   {
     value: 'LICENCE_DUE_SOON',
-    label: 'Licence due',
+    label: 'License due',
     prefixes: ['Licence Due', 'Licence due', 'Calibration due', 'Licence and Calibration due'],
   },
   {
     value: 'LICENCE_EXPIRED',
-    label: 'Licence expired',
+    label: 'License expired',
     prefixes: [
       'Licence Expired',
       'Licence overdue',
@@ -294,7 +296,7 @@ export const LOG_EVENT_CHOICES = [
   },
   {
     value: 'LICENCE_REMINDERS_SKIPPED',
-    label: 'Licence reminders skipped',
+    label: 'License reminders skipped',
     prefixes: ['Skipped licence reminders'],
   },
   {

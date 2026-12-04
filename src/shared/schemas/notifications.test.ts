@@ -90,7 +90,7 @@ describe('inbox, notes and replies', () => {
     expect(NOTICE_TOPICS.map((t) => NOTICE_TOPIC_LABEL[t])).toEqual([
       'MIS',
       'Exceptions',
-      'Licence',
+      'License',
       'Audit',
       'Other',
     ]);
@@ -156,7 +156,7 @@ describe('noticeHref (NOTIF-2: the exact row)', () => {
       'Report submitted',
       'Daily Exception flagged',
       'Report decision',
-      'Licence reminder',
+      'License reminder',
       'Audit observation overdue',
       'Access changed',
       'Password code',

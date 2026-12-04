@@ -42,10 +42,10 @@ export const OPERATIONS_MESSAGES = {
   endBeforeStart: 'The end date cannot be before the start date.',
   revisedBeforeTarget: 'The revised target date cannot be before the target date.',
   observationNotFound: 'This observation no longer exists. Reload the audit.',
-  licenceNotFound: 'Licence not found.',
-  licenceTypeWrongTab: 'Choose a licence type of this tab.',
+  licenceNotFound: 'License not found.',
+  licenceTypeWrongTab: 'Choose a license type of this tab.',
   itemRequired: 'Choose the title / item.',
-  itemWrongType: 'This title / item does not belong to the chosen licence type.',
+  itemWrongType: 'This title / item does not belong to the chosen license type.',
   remindRequired: 'Enter the number of days (0 or more).',
   remindUsersRequired: 'Select at least one person to remind.',
   stale: 'Someone else saved this record. Reload it and try again.',
@@ -314,7 +314,7 @@ export const INTERNAL_TESTING_LICENCE_TYPES: readonly (typeof LICENCE_TYPES)[num
 /** Columns of the License Management grid that can be filtered and sorted. */
 export const LICENCE_GRID_FIELDS = {
   plant: { kind: 'text', label: 'Plant name' },
-  licenceType: { kind: 'text', label: 'Licence type' },
+  licenceType: { kind: 'text', label: 'License type' },
   item: { kind: 'text', label: 'Title / item' },
   docRef: { kind: 'text', label: 'Doc reference' },
   startDate: { kind: 'date', label: 'Start date' },

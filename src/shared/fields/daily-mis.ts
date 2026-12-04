@@ -176,7 +176,7 @@ export const DAILY_MIS_FIELDS = [
     placeholder: 'Enter details',
     maxLength: 1000,
   }),
-  field(59, 'licenceRenewal', 'Licence renewal / approval', S.notes, 'text', {
+  field(59, 'licenceRenewal', 'License renewal / approval', S.notes, 'text', {
     placeholder: 'Enter details',
     maxLength: 1000,
   }),
