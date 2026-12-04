@@ -47,7 +47,7 @@ export type VisibleLicenceStatus = (typeof VISIBLE_LICENCE_STATUSES)[number];
 
 /** “Active” is also the spec's “Normal” (D-25). */
 export const LICENCE_STATUS_LABEL: Readonly<Record<LicenceStatus, string>> = {
-  NA: 'NA',
+  NA: 'Not Applicable',
   NOT_INITIATED: 'Not yet initiated',
   EXPIRED: 'Expired',
   DUE: 'Due',
