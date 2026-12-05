@@ -130,8 +130,21 @@ describe('Dashboard (DASH-1…9, CARD-0/1, BTN-D1…D4)', () => {
       due: statuses.filter((s) => s === 'DUE').length,
       expired: statuses.filter((s) => s === 'EXPIRED').length,
     });
-    expect(v.cards.auditOverdue).toBeNull();
+    // D-142: the full dashboard has its Audit overdue card and both lists match their cards.
+    expect(v.cards.auditOverdue).not.toBeNull();
     expect(v.cards.notInitiatedDate).toBe(istToday());
+    const due = (v.cards.licences?.due ?? 0) + (v.cards.licences?.expired ?? 0);
+    expect(v.licences?.length).toBe(Math.min(due, 50));
+    expect(v.auditOverdue?.length).toBe(Math.min(v.cards.auditOverdue ?? 0, 50));
+    const overdue = (v.auditOverdue ?? []).map((r) => r.overdueDays);
+    expect([...overdue].sort((a, b) => b - a)).toEqual(overdue);
+    // Bar chart per plant: the same totals as the cards.
+    const sum = (k: 'waiting' | 'exceptions' | 'licences' | 'audit'): number =>
+      v.byPlant.reduce((n, r) => n + (r[k] ?? 0), 0);
+    expect(sum('waiting')).toBe(18);
+    expect(sum('exceptions')).toBe(v.cards.openExceptions?.pending);
+    expect(sum('licences')).toBe(due);
+    expect(sum('audit')).toBe(v.cards.auditOverdue);
 
     // Pending table: oldest first, Approve / Return for Admin.
     expect(v.pending?.length).toBe(18);
@@ -182,6 +195,9 @@ describe('Dashboard (DASH-1…9, CARD-0/1, BTN-D1…D4)', () => {
     expect(lic.cards.licences).not.toBeNull();
     expect(lic.pending).toBeNull();
     expect(lic.openExceptions).toBeNull();
+    expect(lic.cards.auditOverdue).toBeNull();
+    expect(lic.auditOverdue).toBeNull();
+    expect(lic.byPlant.every((r) => r.waiting === null && r.audit === null)).toBe(true);
 
     const audit = (await call(admin, 'get', '/api/dashboard?module=AUDIT').expect(200))
       .body as DashboardView;
@@ -201,6 +217,7 @@ describe('Dashboard (DASH-1…9, CARD-0/1, BTN-D1…D4)', () => {
       ).length,
     );
     expect(audit.cards.licences).toBeNull();
+    expect(audit.licences).toBeNull();
   });
 
   it('Plant Manager: own plant only, with Approve / Return; entry role without them', async () => {
@@ -479,11 +496,7 @@ describe('Graphs (GR-0…GR-8, BTN-P9)', () => {
     expect(monthly.rows.find((r) => r.month === '2026-09')?.status).toBe('PENDING');
 
     expect(v.manHour).toEqual({ enabled: false, hoursPerShift: null });
-    expect(v.charts[3]?.series.map((s) => s.key)).toEqual([
-      'production',
-      'otHours',
-      'perManHour',
-    ]);
+    expect(v.charts[3]?.series.map((s) => s.key)).toEqual(['production', 'otHours', 'perManHour']);
   });
 
   it('GR-4 switch: Admin only, needs hours per shift; adds the MT per man hour line', async () => {
