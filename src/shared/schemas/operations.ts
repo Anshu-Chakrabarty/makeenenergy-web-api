@@ -15,7 +15,7 @@ import {
   type EquipmentType,
 } from '../enums';
 import { financialYearOf, isIsoDate, istToday } from '../ist';
-import { CHECK_STATUSES, LICENCE_STATUSES } from '../rules/operations';
+import { CHECK_STATUSES, LICENCE_STATUSES, OBSERVATION_URGENCIES } from '../rules/operations';
 import { FIELD_MESSAGES, decimalValue, intValue, textValue } from './field-values';
 import { gridQueryShape, type GridFieldMap } from './grid';
 
@@ -260,7 +260,22 @@ export type AuditSaveInput = z.infer<typeof auditSaveSchema>;
 
 /** Audit table filters (BTN-P6): plant, audit, FY, status of its observations. */
 export const AUDIT_STATUS_FILTERS = ['COMPLIED', 'PENDING', 'OVERDUE'] as const;
+
+/** Columns of the Audit grid that can be filtered and sorted. */
+export const AUDIT_GRID_FIELDS = {
+  plant: { kind: 'text', label: 'Plant name' },
+  auditType: { kind: 'enum', options: AUDIT_TYPES, label: 'Audit' },
+  fy: { kind: 'text', label: 'FY' },
+  frequency: { kind: 'text', label: 'Frequency' },
+  startDate: { kind: 'date', label: 'Start date' },
+  endDate: { kind: 'date', label: 'End date' },
+  attachment: { kind: 'text', label: 'Attachment' },
+  urgency: { kind: 'enum', options: OBSERVATION_URGENCIES, label: 'Observations' },
+} as const satisfies GridFieldMap;
+export type AuditGridField = keyof typeof AUDIT_GRID_FIELDS;
+
 export const auditQuerySchema = z.object({
+  ...gridQueryShape(AUDIT_GRID_FIELDS),
   plantId: z.uuid().optional(),
   auditType: z.enum(AUDIT_TYPES).optional(),
   fy: fy().optional(),
