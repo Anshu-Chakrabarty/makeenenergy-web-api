@@ -807,7 +807,7 @@ export interface DashboardCards {
   waiting: { daily: number; monthly: number } | null;
   openExceptions: { pending: number; partial: number } | null;
   licences: { due: number; expired: number } | null;
-  /** Shown instead of Licences when the Module filter is Audit (D-123). */
+  /** Audit observations past their (revised) target date (D-123, D-142). */
   auditOverdue: number | null;
   notInitiated: number | null;
   /** The day “not initiated” is counted for (today, or the chosen date). */
@@ -830,10 +830,49 @@ export interface DashboardExceptionRow {
   lineTotal: number;
 }
 
+/** A licence Due or Expired today (D-142): most overdue first. */
+export interface DashboardLicenceRow {
+  id: string;
+  plant: PlantRef;
+  licenceType: LicenceType;
+  title: string;
+  endDate: string;
+  status: 'DUE' | 'EXPIRED';
+  /** Expired: whole days since the end date. Due: whole days left until it (0 = ends today). */
+  days: number;
+}
+
+/** An audit observation past its (revised) target date (D-142): oldest first. */
+export interface DashboardAuditRow {
+  id: string;
+  auditId: string;
+  observationCode: string;
+  plant: PlantRef;
+  auditType: AuditType;
+  /** The date that counts: revised target date when entered, else the target date. */
+  targetDate: string;
+  overdueDays: number;
+  observation: string | null;
+}
+
+/** Open work of one plant for the “Open items by plant” bar chart (D-142). */
+export interface DashboardPlantLoad {
+  plant: PlantRef;
+  /** Null when that module's card is left out for this login (CARD-0). */
+  waiting: number | null;
+  exceptions: number | null;
+  licences: number | null;
+  audit: number | null;
+}
+
 export interface DashboardView {
   cards: DashboardCards;
   pending: DashboardPendingRow[] | null;
   openExceptions: DashboardExceptionRow[] | null;
+  licences: DashboardLicenceRow[] | null;
+  auditOverdue: DashboardAuditRow[] | null;
+  /** Plants with at least one open item, most first. */
+  byPlant: DashboardPlantLoad[];
 }
 
 export interface PerformancePoint {

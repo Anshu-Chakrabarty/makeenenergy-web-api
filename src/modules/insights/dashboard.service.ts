@@ -11,6 +11,7 @@ import { Prisma } from '../../generated/prisma/client';
 import {
   addDays,
   daysBetween,
+  effectiveTargetDate,
   financialYearOf,
   financialYearRange,
   firstDayOfMonth,
@@ -18,13 +19,18 @@ import {
   istToday,
   waitingDays,
   lastDayOfMonth,
+  LICENCE_STATUS_RANK,
+  licenceStatus,
   monthOf,
   observationUrgency,
   performanceBuckets,
+  type DashboardAuditRow,
   type DashboardCards,
   type DashboardExceptionRow,
+  type DashboardLicenceRow,
   type DashboardModule,
   type DashboardPendingRow,
+  type DashboardPlantLoad,
   type DashboardQuery,
   type DashboardView,
   type Module,
@@ -105,7 +111,9 @@ export class DashboardService {
     const monthly = shows(q.module, 'MONTHLY_MIS') ? scope('MONTHLY_MIS') : null;
     const exceptions = shows(q.module, 'DAILY_EXCEPTIONS') ? scope('DAILY_EXCEPTIONS') : null;
     const licences = shows(q.module, 'LICENCES') ? scope('LICENCES') : null;
-    const audit = q.module === 'AUDIT' ? scope('AUDIT') : null;
+    // D-142: Audit overdue is its own card on the full dashboard too (D-123 showed it only for
+    // Module = Audit).
+    const audit = shows(q.module, 'AUDIT') ? scope('AUDIT') : null;
     const notInitiatedDate = q.date ?? istToday();
     // Not initiated looks at both Daily MIS and Daily Exception (D-18): shown when either is.
     const reportsVisible =
@@ -113,6 +121,8 @@ export class DashboardService {
       (scope('DAILY_MIS') !== null || scope('DAILY_EXCEPTIONS') !== null);
 
     return this.asActor(access, async (tx) => {
+      const lic = licences ? await this.licenceRows(tx, licences) : null;
+      const obs = audit ? await this.auditOverdueRows(tx, audit) : null;
       const cards: DashboardCards = {
         waiting:
           daily || monthly
@@ -122,8 +132,13 @@ export class DashboardService {
               }
             : null,
         openExceptions: exceptions ? await this.openExceptionCounts(tx, exceptions, period) : null,
-        licences: licences ? await this.licenceCounts(tx, licences) : null,
-        auditOverdue: audit ? await this.auditOverdue(tx, audit) : null,
+        licences: lic
+          ? {
+              due: lic.filter((r) => r.status === 'DUE').length,
+              expired: lic.filter((r) => r.status === 'EXPIRED').length,
+            }
+          : null,
+        auditOverdue: obs ? obs.length : null,
         notInitiated: reportsVisible
           ? await this.notInitiated(
               tx,
@@ -139,8 +154,96 @@ export class DashboardService {
         cards,
         pending: daily || monthly ? await this.pending(tx, access, daily, monthly, period) : null,
         openExceptions: exceptions ? await this.openExceptions(tx, exceptions, period) : null,
+        licences: lic ? lic.slice(0, DASHBOARD_TABLE_ROWS) : null,
+        auditOverdue: obs ? obs.slice(0, DASHBOARD_TABLE_ROWS) : null,
+        byPlant: await this.byPlant(tx, { daily, monthly, exceptions, period, lic, obs }),
       };
     });
+  }
+
+  /**
+   * D-142: open work per plant for the bar chart, with the same rules as the cards — Pending
+   * Daily + Monthly MIS, Pending exceptions (the card's number), licences Due or Expired, audit
+   * observations overdue. A series is null when its card is left out.
+   */
+  private async byPlant(
+    tx: Tx,
+    p: {
+      daily: PlantScope | null;
+      monthly: PlantScope | null;
+      exceptions: PlantScope | null;
+      period: DashboardPeriod | null;
+      lic: DashboardLicenceRow[] | null;
+      obs: DashboardAuditRow[] | null;
+    },
+  ): Promise<DashboardPlantLoad[]> {
+    const [d, m, x] = await Promise.all([
+      p.daily
+        ? tx.dailyMis.groupBy({
+            by: ['plantId'],
+            where: this.dailyWhere(p.daily, p.period),
+            _count: { _all: true },
+          })
+        : [],
+      p.monthly
+        ? tx.monthlyMis.groupBy({
+            by: ['plantId'],
+            where: this.monthlyWhere(p.monthly, p.period),
+            _count: { _all: true },
+          })
+        : [],
+      p.exceptions
+        ? tx.dailyException.groupBy({
+            by: ['plantId'],
+            where: { ...this.exceptionWhere(p.exceptions, p.period), status: 'PENDING' },
+            _count: { _all: true },
+          })
+        : [],
+    ]);
+    const waitingOn = p.daily !== null || p.monthly !== null;
+    const loads = new Map<
+      string,
+      { waiting: number; exceptions: number; licences: number; audit: number }
+    >();
+    const add = (
+      plantId: string,
+      key: 'waiting' | 'exceptions' | 'licences' | 'audit',
+      n: number,
+    ): void => {
+      const row = loads.get(plantId) ?? { waiting: 0, exceptions: 0, licences: 0, audit: 0 };
+      row[key] += n;
+      loads.set(plantId, row);
+    };
+    for (const r of d) add(r.plantId, 'waiting', r._count._all);
+    for (const r of m) add(r.plantId, 'waiting', r._count._all);
+    for (const r of x) add(r.plantId, 'exceptions', r._count._all);
+    for (const r of p.lic ?? []) add(r.plant.id, 'licences', 1);
+    for (const r of p.obs ?? []) add(r.plant.id, 'audit', 1);
+    if (loads.size === 0) return [];
+    const plants = await tx.plant.findMany({
+      where: { id: { in: [...loads.keys()] }, deletedAt: null },
+      select: { id: true, name: true, code: true },
+    });
+    const total = (r: { waiting: number; exceptions: number; licences: number; audit: number }) =>
+      r.waiting + r.exceptions + r.licences + r.audit;
+    return plants
+      .map((plant) => {
+        const r = loads.get(plant.id) ?? { waiting: 0, exceptions: 0, licences: 0, audit: 0 };
+        return {
+          plant,
+          sum: total(r),
+          load: {
+            plant,
+            waiting: waitingOn ? r.waiting : null,
+            exceptions: p.exceptions ? r.exceptions : null,
+            licences: p.lic ? r.licences : null,
+            audit: p.obs ? r.audit : null,
+          },
+        };
+      })
+      .filter((r) => r.sum > 0)
+      .sort((a, b) => b.sum - a.sum || a.plant.name.localeCompare(b.plant.name))
+      .map((r) => r.load);
   }
 
   private dailyWhere(scope: PlantScope, period: DashboardPeriod | null): Prisma.DailyMisWhereInput {
@@ -161,9 +264,7 @@ export class DashboardService {
       plant: { deletedAt: null },
       ...plantIn(scope),
       month: {
-        gte: dateOf(
-          period && period.monthFrom > '2024-04-01' ? period.monthFrom : '2024-04-01',
-        ),
+        gte: dateOf(period && period.monthFrom > '2024-04-01' ? period.monthFrom : '2024-04-01'),
         ...(period ? { lte: dateOf(period.monthTo) } : {}),
       },
     };
@@ -211,53 +312,118 @@ export class DashboardService {
     return { pending, partial };
   }
 
-  /** DASH-3: Due or Expired today, counted in the database (same rule as the licence page). */
-  private async licenceCounts(
-    tx: Tx,
-    scope: PlantScope,
-  ): Promise<{ due: number; expired: number }> {
+  /**
+   * DASH-3: every licence Due or Expired today (status from the shared rule, never stored),
+   * Expired first (longest ago first), then Due (soonest first). The card counts all of them.
+   * The database narrows to Due/Expired candidates first so the page never loads every licence.
+   */
+  private async licenceRows(tx: Tx, scope: PlantScope): Promise<DashboardLicenceRow[]> {
     const plantIds = ids(scope);
-    if (plantIds !== null && plantIds.length === 0) return { due: 0, expired: 0 };
+    if (plantIds !== null && plantIds.length === 0) return [];
     const today = istToday();
-    const rows = await tx.$queryRaw<{ due: number; expired: number }[]>`
-      SELECT count(*) FILTER (
-               WHERE l.frequency::text <> 'NA'
-                 AND l.start_date IS NOT NULL
-                 AND l.end_date IS NOT NULL
-                 AND l.end_date < ${today}::date
-             )::int AS expired,
-             count(*) FILTER (
-               WHERE l.frequency::text <> 'NA'
-                 AND l.start_date IS NOT NULL
-                 AND l.end_date IS NOT NULL
-                 AND l.end_date >= ${today}::date
-                 AND ${today}::date >= (l.end_date - l.remind_before_days)
-             )::int AS due
+    const candidates = await tx.$queryRaw<{ id: string }[]>`
+      SELECT l.id
         FROM licences l
         JOIN plants p ON p.id = l.plant_id AND p.deleted_at IS NULL
        WHERE l.category::text = 'STATUTORY'
+         AND l.frequency::text <> 'NA'
+         AND l.start_date IS NOT NULL
+         AND l.end_date IS NOT NULL
+         AND ${today}::date >= (l.end_date - l.remind_before_days)
          AND (${plantIds}::uuid[] IS NULL OR l.plant_id = ANY(${plantIds}::uuid[]))`;
-    return { due: rows[0]?.due ?? 0, expired: rows[0]?.expired ?? 0 };
+    if (candidates.length === 0) return [];
+    const rows = await tx.licence.findMany({
+      where: { id: { in: candidates.map((c) => c.id) } },
+      select: {
+        id: true,
+        licenceType: true,
+        frequency: true,
+        startDate: true,
+        endDate: true,
+        remindBeforeDays: true,
+        item: { select: { title: true } },
+        plant: { select: { id: true, name: true, code: true } },
+      },
+    });
+    const out: DashboardLicenceRow[] = [];
+    for (const r of rows) {
+      const endDate = isoDayOrNull(r.endDate);
+      const s = licenceStatus(
+        {
+          frequency: r.frequency,
+          startDate: isoDayOrNull(r.startDate),
+          endDate,
+          remindBeforeDays: r.remindBeforeDays,
+        },
+        today,
+      );
+      if ((s !== 'DUE' && s !== 'EXPIRED') || endDate === null) continue;
+      out.push({
+        id: r.id,
+        plant: r.plant,
+        licenceType: r.licenceType,
+        title: r.item.title,
+        endDate,
+        status: s,
+        days: s === 'EXPIRED' ? daysBetween(endDate, today) : daysBetween(today, endDate),
+      });
+    }
+    const rank = (r: DashboardLicenceRow): number => (r.status === 'EXPIRED' ? -r.days : r.days);
+    return out.sort(
+      (a, b) =>
+        LICENCE_STATUS_RANK[a.status] - LICENCE_STATUS_RANK[b.status] ||
+        rank(a) - rank(b) ||
+        a.plant.name.localeCompare(b.plant.name),
+    );
   }
 
-  /** Module filter Audit: observations past their (revised) target date (D-123). */
-  private async auditOverdue(tx: Tx, scope: PlantScope): Promise<number> {
+  /**
+   * Audit observations past their (revised) target date (D-123, D-142), oldest first. The card
+   * counts all of them.
+   */
+  private async auditOverdueRows(tx: Tx, scope: PlantScope): Promise<DashboardAuditRow[]> {
     const today = istToday();
     const rows = await tx.auditObservation.findMany({
       where: { status: 'PENDING', audit: { plant: { deletedAt: null } }, ...plantIn(scope) },
-      select: { status: true, targetDate: true, revisedTargetDate: true },
+      select: {
+        id: true,
+        auditId: true,
+        observationCode: true,
+        observation: true,
+        status: true,
+        targetDate: true,
+        revisedTargetDate: true,
+        audit: {
+          select: { auditType: true, plant: { select: { id: true, name: true, code: true } } },
+        },
+      },
     });
-    return rows.filter(
-      (o) =>
-        observationUrgency(
-          {
-            status: o.status,
-            targetDate: isoDayOrNull(o.targetDate),
-            revisedTargetDate: isoDayOrNull(o.revisedTargetDate),
-          },
-          today,
-        ) === 'OVERDUE',
-    ).length;
+    const out: DashboardAuditRow[] = [];
+    for (const o of rows) {
+      const dates = {
+        targetDate: isoDayOrNull(o.targetDate),
+        revisedTargetDate: isoDayOrNull(o.revisedTargetDate),
+      };
+      const target = effectiveTargetDate(dates);
+      if (
+        target === null ||
+        observationUrgency({ status: o.status, ...dates }, today) !== 'OVERDUE'
+      )
+        continue;
+      out.push({
+        id: o.id,
+        auditId: o.auditId,
+        observationCode: o.observationCode,
+        plant: o.audit.plant,
+        auditType: o.audit.auditType,
+        targetDate: target,
+        overdueDays: daysBetween(target, today),
+        observation: o.observation,
+      });
+    }
+    return out.sort(
+      (a, b) => b.overdueDays - a.overdueDays || a.observationCode.localeCompare(b.observationCode),
+    );
   }
 
   /**

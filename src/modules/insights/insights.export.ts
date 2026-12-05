@@ -13,6 +13,8 @@ import type { RequestContext } from '../../common/security/request-context';
 import {
   DASHBOARD_MODULE_LABEL,
   EXCEPTION_STATUS_TEXT,
+  LICENCE_STATUS_LABEL,
+  LICENCE_TYPE_LABEL,
   MONTHLY_SUMMARY_ITEMS,
   REPORT_STATUS_TEXT,
   formatDate,
@@ -152,6 +154,46 @@ export class InsightsExport {
               ? 'All lines answered'
               : `Lines ${String(r.answered + 1)}–${String(r.lineTotal)} not yet answered`),
           EXCEPTION_STATUS_TEXT[r.status],
+        ]),
+      });
+    if (v.licences)
+      sections.push({
+        title: 'Licences due or expired',
+        columns: [
+          cellColumn('Plant', 0, 24),
+          cellColumn('Licence type', 1, 20),
+          cellColumn('Title / item', 2, 36),
+          cellColumn('End date', 3, 12),
+          cellColumn('Status', 4, 10),
+          cellColumn('Days', 5, 14),
+        ],
+        rows: v.licences.map((r) => [
+          r.plant.name,
+          LICENCE_TYPE_LABEL[r.licenceType],
+          r.title,
+          formatDate(r.endDate),
+          LICENCE_STATUS_LABEL[r.status],
+          r.status === 'EXPIRED' ? `${String(r.days)} d ago` : `in ${String(r.days)} d`,
+        ]),
+      });
+    if (v.auditOverdue)
+      sections.push({
+        title: 'Audit observations overdue',
+        columns: [
+          cellColumn('Observation Id', 0, 14),
+          cellColumn('Plant', 1, 24),
+          cellColumn('Audit', 2, 10),
+          cellColumn('Target date', 3, 12),
+          cellColumn('Days overdue', 4, 12, 0),
+          cellColumn('Observation', 5, 50),
+        ],
+        rows: v.auditOverdue.map((r) => [
+          r.observationCode,
+          r.plant.name,
+          r.auditType,
+          formatDate(r.targetDate),
+          r.overdueDays,
+          r.observation ?? '',
         ]),
       });
     const book: ReportBook = {
