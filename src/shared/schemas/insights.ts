@@ -16,6 +16,7 @@ import {
 } from '../ist';
 import { FIELD_MESSAGES } from './field-values';
 import { MONTHLY_MIS_MESSAGES } from './monthly-mis';
+import { gridQueryShape, type GridFieldMap } from './grid';
 
 export const INSIGHT_MESSAGES = {
   dateOrMonth: 'Choose a date or a month, not both.',
@@ -58,7 +59,7 @@ export const DASHBOARD_MODULE_LABEL: Readonly<Record<DashboardModule, string>> =
   DAILY_MIS: 'Daily MIS',
   MONTHLY_MIS: 'Monthly MIS',
   DAILY_EXCEPTIONS: 'Daily Exceptions',
-  LICENCES: 'Licences',
+  LICENCES: 'Licenses',
   AUDIT: 'Audit',
 };
 
@@ -91,8 +92,40 @@ export const performanceQuerySchema = z.object({
 export const REVIEW_LAYOUTS = ['standard'] as const;
 export type ReviewLayout = (typeof REVIEW_LAYOUTS)[number];
 
-export const reviewPackQuerySchema = z
-  .object({ plantId: z.uuid().optional(), date: pastDate, month: pastMonth })
+/** Columns supported by the Management Review server-side grid. */
+export const REVIEW_GRID_FIELDS = {
+  plant: { kind: 'text', label: 'Plant' },
+  status: { kind: 'text', label: 'MIS status' },
+  stockGainLoss: { kind: 'number', scale: 3, label: 'Stock gain / loss (MT)' },
+  eldPct: { kind: 'number', scale: 2, label: 'Sort-out ELD %' },
+  oldPct: { kind: 'number', scale: 2, label: 'Sort-out OLD %' },
+  breakdownMinutes: { kind: 'number', scale: 0, label: 'Breakdown (min)' },
+  marketReturns: { kind: 'number', scale: 0, label: 'Market returns' },
+  accuracyZero: { kind: 'number', scale: 2, label: 'Accuracy 0 gms %' },
+  exceptionText: { kind: 'text', label: 'Exception highlight' },
+  exceptionStatus: {
+    kind: 'enum',
+    options: ['NOT_INITIATED', 'PARTIAL', 'PENDING', 'COMPLETED'],
+    label: 'Exception status',
+  },
+  lapseDay: { kind: 'number', scale: 0, label: 'Lapse days' },
+  lapseMonth: { kind: 'number', scale: 0, label: 'Lapse months' },
+  lapseYear: { kind: 'number', scale: 0, label: 'Lapse years' },
+} as const satisfies GridFieldMap;
+export type ReviewGridField = keyof typeof REVIEW_GRID_FIELDS;
+
+const reviewPackFilterShape = z.object({
+  ...gridQueryShape(REVIEW_GRID_FIELDS),
+  plantId: z.uuid().optional(),
+  date: pastDate,
+  month: pastMonth,
+});
+
+export const reviewPackQuerySchema = reviewPackFilterShape
+  .extend({
+    page: z.coerce.number().int().min(1).max(100_000).default(1),
+    pageSize: z.coerce.number().int().min(1).max(200).default(50),
+  })
   .superRefine(oneOf);
 export type ReviewPackQuery = z.infer<typeof reviewPackQuerySchema>;
 

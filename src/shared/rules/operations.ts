@@ -42,10 +42,12 @@ export const LICENCE_CATEGORY_LABEL: Readonly<Record<LicenceCategory, string>> =
 
 export const LICENCE_STATUSES = ['NA', 'NOT_INITIATED', 'EXPIRED', 'DUE', 'ACTIVE'] as const;
 export type LicenceStatus = (typeof LICENCE_STATUSES)[number];
+export const VISIBLE_LICENCE_STATUSES = ['NOT_INITIATED', 'EXPIRED', 'DUE', 'ACTIVE'] as const;
+export type VisibleLicenceStatus = (typeof VISIBLE_LICENCE_STATUSES)[number];
 
 /** “Active” is also the spec's “Normal” (D-25). */
 export const LICENCE_STATUS_LABEL: Readonly<Record<LicenceStatus, string>> = {
-  NA: 'NA',
+  NA: 'Not Applicable',
   NOT_INITIATED: 'Not yet initiated',
   EXPIRED: 'Expired',
   DUE: 'Due',

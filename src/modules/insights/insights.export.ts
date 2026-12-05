@@ -175,7 +175,7 @@ export class InsightsExport {
     layout: ReviewLayout,
     ctx: RequestContext,
   ): Promise<ReportFile> {
-    const p = await this.review.pack(access, q);
+    const p = await this.review.pack(access, { ...q, page: 1, pageSize: 200 });
     const label =
       p.kind === 'DAY'
         ? `Day pack · ${formatDate(p.period)}`
@@ -193,8 +193,8 @@ export class InsightsExport {
           ['Plants not filed', p.cards.notFiled, null],
           ['Open exceptions', p.cards.openExceptions, 'Pending or Partial'],
           [
-            'Licences due in period',
-            p.cards.licencesDue + p.cards.licencesExpired,
+            'Licences due',
+            p.cards.licencesDue,
             `Due ${String(p.cards.licencesDue)} · Expired ${String(p.cards.licencesExpired)}`,
           ],
         ],

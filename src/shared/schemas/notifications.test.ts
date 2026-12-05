@@ -10,6 +10,7 @@ import {
   customNoticeSchema,
   inboxQuerySchema,
   lastDaysRange,
+  logEventMatches,
   noticeHref,
   noticeTopic,
   personNoteSchema,
@@ -89,7 +90,7 @@ describe('inbox, notes and replies', () => {
     expect(NOTICE_TOPICS.map((t) => NOTICE_TOPIC_LABEL[t])).toEqual([
       'MIS',
       'Exceptions',
-      'Licence',
+      'License',
       'Audit',
       'Other',
     ]);
@@ -108,6 +109,32 @@ describe('inbox, notes and replies', () => {
       true,
     );
     expect(sendLogQuerySchema.safeParse({ from: '16-10-2026' }).success).toBe(false);
+    expect(
+      sendLogQuerySchema.safeParse({
+        event: 'DAILY_MIS_SUBMITTED',
+        role: 'Plant Manager',
+        plantId: ID,
+        failedOnly: 'true',
+      }).success,
+    ).toBe(true);
+    expect(sendLogQuerySchema.safeParse({ event: 'LICENCE_DUE' }).success).toBe(true);
+  });
+
+  it('keeps Daily MIS and Daily Exception as separate log filters', () => {
+    const daily = {
+      title: 'Daily MIS submitted — HPCL Barhi 2026-11-01',
+      category: 'SYSTEM',
+      event: 'REPORT_SUBMITTED' as const,
+    };
+    const exception = {
+      title: 'Daily Exception submitted — HPCL Barhi 2026-11-01',
+      category: 'SYSTEM',
+      event: 'REPORT_SUBMITTED' as const,
+    };
+    expect(logEventMatches(daily, 'DAILY_MIS_SUBMITTED')).toBe(true);
+    expect(logEventMatches(daily, 'DAILY_EXCEPTION_SUBMITTED')).toBe(false);
+    expect(logEventMatches(exception, 'DAILY_EXCEPTION_SUBMITTED')).toBe(true);
+    expect(logEventMatches(exception, 'DAILY_MIS_SUBMITTED')).toBe(false);
   });
 });
 
@@ -124,16 +151,16 @@ describe('noticeHref (NOTIF-2: the exact row)', () => {
     expect(noticeHref(null, null)).toBeNull();
   });
 
-  it('names all eight events of the spec in order', () => {
-    expect(Object.values(NOTIFICATION_EVENT_LABEL).map((l) => l.slice(0, 2))).toEqual([
-      '1.',
-      '2.',
-      '3.',
-      '4.',
-      '5.',
-      '6.',
-      '7.',
-      '8.',
+  it('names the events in plain language, without numbers', () => {
+    expect(Object.values(NOTIFICATION_EVENT_LABEL)).toEqual([
+      'Report submitted',
+      'Daily Exception flagged',
+      'Report decision',
+      'License reminder',
+      'Audit observation overdue',
+      'Access changed',
+      'Password code',
+      'Written note',
     ]);
   });
 });

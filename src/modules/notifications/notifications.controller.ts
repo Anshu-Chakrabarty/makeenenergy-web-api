@@ -31,7 +31,6 @@ import {
   customNoticeSchema,
   eventConfigSchema,
   inboxQuerySchema,
-  peopleSearchSchema,
   personNoteSchema,
   replySchema,
   sendLogQuerySchema,
@@ -40,7 +39,6 @@ import {
   type EventConfigRow,
   type InboxPage,
   type NoticeView,
-  type PersonOption,
   type SendLogPage,
   type UnreadCount,
 } from '../../shared';
@@ -53,7 +51,6 @@ import { NotificationsService, type NoticeOutcome } from './notifications.servic
 class InboxDto extends createZodDto(inboxQuerySchema) {}
 class ReplyDto extends createZodDto(replySchema) {}
 class NoteDto extends createZodDto(personNoteSchema) {}
-class PeopleDto extends createZodDto(peopleSearchSchema) {}
 class EventParamDto extends createZodDto(z.object({ event: z.enum(NOTIFICATION_EVENTS) })) {}
 class EventDto extends createZodDto(eventConfigSchema) {}
 class LogDto extends createZodDto(sendLogQuerySchema) {}
@@ -95,12 +92,6 @@ export class NotificationsController {
       map((count): MessageEvent => ({ type: 'unread', data: count })),
       takeUntil(timer(STREAM_MAX_MS)),
     );
-  }
-
-  @SignedIn()
-  @Get('people')
-  people(@CurrentActor() actor: Actor, @Query() q: PeopleDto): Promise<PersonOption[]> {
-    return this.notices.people(actor.userId, q.q);
   }
 
   @SignedIn()

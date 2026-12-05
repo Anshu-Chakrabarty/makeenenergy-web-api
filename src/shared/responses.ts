@@ -720,7 +720,7 @@ export interface NoticeView {
   category: NotificationCategory;
   event: NotificationEvent | null;
   customCategory: string | null;
-  /** MIS / Exceptions / Licence / Audit / Other — from the linked row (D-137). */
+  /** Topic inferred from the linked record for inbox filtering. */
   topic: NoticeTopic;
   title: string;
   body: string;
@@ -739,10 +739,7 @@ export interface NoticeView {
   isReply: boolean;
 }
 
-/**
- * Inbox counts (D-137) over the chosen dates and search, before the topic and Read filters, so
- * each topic chip shows how many it would list.
- */
+/** Inbox counts by read state and topic (D-137). */
 export interface InboxCards {
   all: number;
   unread: number;
@@ -780,6 +777,8 @@ export interface SendLogRow {
   channel: SendChannel;
   state: SendState;
   error: string | null;
+  /** Event code when this send came from an official notice. */
+  event: NotificationEvent | null;
 }
 
 export type SendLogPage = Page<SendLogRow>;
@@ -893,7 +892,21 @@ export interface ReviewFile {
   what: string;
 }
 
-export interface ReviewPack {
+export interface ReviewPackTotals {
+  plants: number;
+  filed: number;
+  stockGainLoss: string | null;
+  eldPctAverage: string | null;
+  oldPctAverage: string | null;
+  breakdownMinutes: string | null;
+  marketReturns: string | null;
+  accuracyZeroAverage: string | null;
+  lapseDay: string | null;
+  lapseMonth: string | null;
+  lapseYear: string | null;
+}
+
+export interface ReviewPack extends Page<ReviewPackRow> {
   kind: 'DAY' | 'MONTH';
   /** `yyyy-MM-dd` (day pack) or `yyyy-MM` (month pack). */
   period: string;
@@ -906,6 +919,8 @@ export interface ReviewPack {
     licencesExpired: number;
   };
   rows: ReviewPackRow[];
+  /** Aggregates for all rows matching the current server-side search and filters (not just this page). */
+  totals: ReviewPackTotals;
   /** All-plants Cumulative Daily Summary from the 1st of the month up to the period (MR-7). */
   summary: { from: string; to: string; approvedDays: number; items: CumulativeDailySummary };
   files: ReviewFile[];
