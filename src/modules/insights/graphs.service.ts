@@ -289,9 +289,17 @@ export class GraphsService {
     }[],
     manHour: ManHourSetting,
   ): GraphChart[] {
+    // Prisma Decimals and plain ints/numbers both appear on Daily MIS (e.g. accuracy % vs
+    // cylFilled*). Treat both as figures — ints used to be skipped, which zeroed fill weights.
     const dec = (r: object, k: string, dp: number): string | null => {
       const v: unknown = Reflect.get(r, k);
-      return decimalLike(v) ? v.toFixed(dp) : null;
+      if (decimalLike(v)) return v.toFixed(dp);
+      if (typeof v === 'number' && Number.isFinite(v)) return v.toFixed(dp);
+      if (typeof v === 'string' && v.trim() !== '') {
+        const n = Number(v);
+        if (Number.isFinite(n)) return n.toFixed(dp);
+      }
+      return null;
     };
     const dayOfRow = (r: object): string => {
       const v: unknown = Reflect.get(r, 'reportDate');
