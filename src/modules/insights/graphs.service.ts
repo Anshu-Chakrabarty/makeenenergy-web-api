@@ -146,12 +146,35 @@ export class GraphsService {
     });
   }
 
+  /**
+   * Prefer the newest month that already has Approved Daily or Monthly MIS for this plant,
+   * so Graphs open on figures instead of an empty calendar month.
+   */
+  private async latestMonthWithFigures(tx: Tx, plantId: string): Promise<string | null> {
+    const [daily, monthly] = await Promise.all([
+      tx.dailyMis.findFirst({
+        where: { plantId, status: 'APPROVED' },
+        orderBy: { reportDate: 'desc' },
+        select: { reportDate: true },
+      }),
+      tx.monthlyMis.findFirst({
+        where: { plantId, status: 'APPROVED' },
+        orderBy: { month: 'desc' },
+        select: { month: true },
+      }),
+    ]);
+    const fromDaily = daily ? isoDay(daily.reportDate).slice(0, 7) : null;
+    const fromMonthly = monthly ? isoDay(monthly.month).slice(0, 7) : null;
+    if (fromDaily && fromMonthly) return fromDaily >= fromMonthly ? fromDaily : fromMonthly;
+    return fromDaily ?? fromMonthly;
+  }
+
   async view(access: ResolvedAccess, q: GraphsQuery): Promise<GraphsView> {
     assertPlant(access, q.plantId, GRAPHS_NEED.view);
-    const month = q.month ?? defaultMonth();
-    const months = monthsEnding(month, GRAPH_TREND_MONTHS);
-    const first = months[0] ?? month;
     return this.asActor(access, async (tx) => {
+      const month = q.month ?? (await this.latestMonthWithFigures(tx, q.plantId)) ?? defaultMonth();
+      const months = monthsEnding(month, GRAPH_TREND_MONTHS);
+      const first = months[0] ?? month;
       const plant = await tx.plant.findFirst({
         where: { id: q.plantId, deletedAt: null },
         select: { id: true, name: true, code: true },
@@ -379,9 +402,7 @@ export class GraphsService {
             production: s.totalProduction,
             otHours: s.totalOtHours,
             perManHour:
-              denom > 0
-                ? new Prisma.Decimal(s.totalProduction).div(denom).toFixed(3)
-                : null,
+              denom > 0 ? new Prisma.Decimal(s.totalProduction).div(denom).toFixed(3) : null,
           };
           return out;
         }),
