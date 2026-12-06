@@ -437,11 +437,15 @@ export class GraphsService {
           const shifts = Number(s.totalShifts);
           const ot = Number(s.totalOtHours);
           const denom = shifts * shiftHours + (Number.isFinite(ot) ? ot : 0);
+          const production = s.totalProduction;
           const out: Record<string, string | null> = {
-            production: s.totalProduction,
+            production,
             otHours: s.totalOtHours,
+            // Skip the ratio when production was not saved — Decimal(null) used to 500 the page.
             perManHour:
-              denom > 0 ? new Prisma.Decimal(s.totalProduction).div(denom).toFixed(3) : null,
+              denom > 0 && production !== null && production !== ''
+                ? new Prisma.Decimal(production).div(denom).toFixed(3)
+                : null,
           };
           return out;
         }),
