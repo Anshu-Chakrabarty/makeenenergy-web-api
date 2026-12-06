@@ -64,6 +64,12 @@ interface Series {
   unit?: string;
 }
 
+/** How many digits sit after the point (for table totals that mix 2-dp and 3-dp series). */
+function decimalScale(text: string): number {
+  const i = text.indexOf('.');
+  return i < 0 ? 0 : text.length - i - 1;
+}
+
 /** One chart plus its table: the table repeats the chart's numbers (GR-0). */
 function chart(
   def: Omit<GraphChart, 'table' | 'points'> & {
@@ -82,10 +88,12 @@ function chart(
   const rows = points.map((p) => {
     const cells = def.series.map((s) => p.values[s.key] ?? null);
     const present = cells.filter((c): c is string => c !== null);
+    // Stock gain/loss is 3 dp; diesel/power totals stay 2 dp. Match the widest value present.
+    const scale = present.reduce((max, v) => Math.max(max, decimalScale(v)), 2);
     return [
       p.tableLabel,
       ...cells,
-      ...(total ? [present.length === 0 ? null : sumDecimals(present, 2)] : []),
+      ...(total ? [present.length === 0 ? null : sumDecimals(present, scale)] : []),
     ];
   });
   return {
