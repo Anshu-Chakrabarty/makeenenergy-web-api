@@ -8,6 +8,7 @@ import {
   type ReportFile,
 } from '../../common/export/report-file';
 import type { RequestContext } from '../../common/security/request-context';
+import { Prisma } from '../../generated/prisma/client';
 import {
   AUDIT_FREQUENCY_LABEL,
   OBSERVATION_URGENCY_LABEL,
@@ -89,7 +90,11 @@ export class AuditsExport {
       entity: 'audit',
       entityId: reportId,
       actorId: access.userId,
-      after: { format, filter: { ...filter }, rows: rows.length },
+      after: {
+        format,
+        filter: JSON.parse(JSON.stringify(filter)) as Prisma.InputJsonValue,
+        rows: rows.length,
+      },
       ctx,
     });
     return {
