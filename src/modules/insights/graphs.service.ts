@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { assertPlant, type PlantNeed } from '../../common/access/plant-scope';
+import {
+  assertPlant,
+  plantScope,
+  plantWhere,
+  type PlantNeed,
+} from '../../common/access/plant-scope';
 import { dayOf, isoDay } from '../../common/db/people-names';
 import type { RequestContext } from '../../common/security/request-context';
 import { Prisma } from '../../generated/prisma/client';
@@ -167,6 +172,40 @@ export class GraphsService {
     const fromMonthly = monthly ? isoDay(monthly.month).slice(0, 7) : null;
     if (fromDaily && fromMonthly) return fromDaily >= fromMonthly ? fromDaily : fromMonthly;
     return fromDaily ?? fromMonthly;
+  }
+
+  /**
+   * First plant+month that already has Approved figures in this login's scope.
+   * Graphs otherwise open on the first plant name (often Barmer) with only Pending MIS.
+   */
+  async preferred(access: ResolvedAccess): Promise<{ plantId: string; month: string } | null> {
+    return this.asActor(access, async (tx) => {
+      const scope = plantScope(access, GRAPHS_NEED.view);
+      if (!scope.all && scope.plantIds.length === 0) return null;
+      const where = plantWhere(scope);
+      const [daily, monthly] = await Promise.all([
+        tx.dailyMis.findFirst({
+          where: { ...where, status: 'APPROVED' },
+          orderBy: { reportDate: 'desc' },
+          select: { plantId: true, reportDate: true },
+        }),
+        tx.monthlyMis.findFirst({
+          where: { ...where, status: 'APPROVED' },
+          orderBy: { month: 'desc' },
+          select: { plantId: true, month: true },
+        }),
+      ]);
+      const dailyMonth = daily ? isoDay(daily.reportDate).slice(0, 7) : null;
+      const monthlyMonth = monthly ? isoDay(monthly.month).slice(0, 7) : null;
+      if (daily && dailyMonth && monthly && monthlyMonth) {
+        return dailyMonth >= monthlyMonth
+          ? { plantId: daily.plantId, month: dailyMonth }
+          : { plantId: monthly.plantId, month: monthlyMonth };
+      }
+      if (daily && dailyMonth) return { plantId: daily.plantId, month: dailyMonth };
+      if (monthly && monthlyMonth) return { plantId: monthly.plantId, month: monthlyMonth };
+      return null;
+    });
   }
 
   async view(access: ResolvedAccess, q: GraphsQuery): Promise<GraphsView> {

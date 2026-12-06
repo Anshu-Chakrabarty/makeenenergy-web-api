@@ -145,9 +145,11 @@ export class GraphsController {
   ) {}
 
   @RequireModule('GRAPHS', 'VIEW')
-  @Get()
-  view(@CurrentAccess() access: ResolvedAccess, @Query() q: GraphsQueryDto): Promise<GraphsView> {
-    return this.graphs.view(access, q);
+  @Get('preferred')
+  preferred(
+    @CurrentAccess() access: ResolvedAccess,
+  ): Promise<{ plantId: string; month: string } | null> {
+    return this.graphs.preferred(access);
   }
 
   @RequireModule('GRAPHS', 'DOWNLOAD')
@@ -160,6 +162,12 @@ export class GraphsController {
   ): Promise<void> {
     const { format, ...filter } = q;
     sendFile(res, await this.exports.graphsFile(access, filter, format, requestContext(req)));
+  }
+
+  @RequireModule('GRAPHS', 'VIEW')
+  @Get()
+  view(@CurrentAccess() access: ResolvedAccess, @Query() q: GraphsQueryDto): Promise<GraphsView> {
+    return this.graphs.view(access, q);
   }
 
   @AdminOnly()
