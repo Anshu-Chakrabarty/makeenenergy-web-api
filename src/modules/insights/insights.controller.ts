@@ -105,6 +105,14 @@ export class ReviewController {
   ) {}
 
   @RequireModule('MANAGEMENT_REVIEW', 'VIEW')
+  @Get('preferred')
+  preferred(
+    @CurrentAccess() access: ResolvedAccess,
+  ): Promise<{ date: string; month: string } | null> {
+    return this.review.preferred(access);
+  }
+
+  @RequireModule('MANAGEMENT_REVIEW', 'VIEW')
   @Get()
   pack(@CurrentAccess() access: ResolvedAccess, @Query() q: ReviewPackDto): Promise<ReviewPack> {
     return this.review.pack(access, q);
