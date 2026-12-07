@@ -5,12 +5,16 @@ import { forbidden } from '../../common/access/access.guard';
 import { hashPassword } from '../../common/crypto/password';
 import { AppError, ErrorCode } from '../../common/errors/app-error';
 import type { RequestContext } from '../../common/security/request-context';
+import { gridOrderBy, gridWhere, type GridColumnMap } from '../../common/grid/prisma-grid';
 import type { Prisma } from '../../generated/prisma/client';
 import {
+  PEOPLE_GRID_FIELDS,
   PEOPLE_MESSAGES,
   maskAadhaar,
   maskPhone,
   type AssignInput,
+  type GridFilter,
+  type GridSort,
   type LoginChangeInput,
   type LoginsQuery,
   type PeopleQuery,
@@ -68,25 +72,102 @@ function conflict(message: string): AppError {
   return new AppError(HttpStatus.CONFLICT, ErrorCode.CONFLICT, message);
 }
 
-function orderOf(query: PeopleQuery): Prisma.UserOrderByWithRelationInput[] {
-  const dir = query.dir;
-  const first: Prisma.UserOrderByWithRelationInput =
-    query.sort === 'lastLoginAt'
-      ? { lastLoginAt: { sort: dir, nulls: 'last' } }
-      : query.sort === 'employeeCode'
-        ? { employeeCode: dir }
-        : query.sort === 'designation'
-          ? { designation: dir }
-          : { name: dir };
-  return [first, { id: 'asc' }];
-}
+const DEFAULT_ORDER: readonly Prisma.UserOrderByWithRelationInput[] = [
+  { name: 'asc' },
+  { id: 'asc' },
+];
+
+const GRID_COLUMNS: GridColumnMap = {
+  name: { path: ['name'] },
+  designation: { path: ['designation'] },
+  employeeCode: { path: ['employeeCode'] },
+  email: { path: ['email'] },
+  loginStatus: { path: ['loginStatus'] },
+  workingStatus: { path: ['workingStatus'] },
+};
 
 function searchWhere(q: string | undefined): Prisma.UserWhereInput {
   if (q === undefined) return {};
   const like = { contains: q, mode: 'insensitive' as const };
   return {
-    OR: [{ name: like }, { employeeCode: like }, { email: like }, { designation: like }],
+    OR: [
+      { name: like },
+      { employeeCode: like },
+      { email: like },
+      { designation: like },
+      { baseRole: { name: like } },
+      { assignments: { some: { plant: { deletedAt: null, name: like } } } },
+      { assignments: { some: { plant: { deletedAt: null }, role: { name: like } } } },
+    ],
   };
+}
+
+function matchesText(raw: string | null, f: GridFilter): boolean {
+  const val = (raw ?? '').trim();
+  const q = (f.value ?? '').trim().toLowerCase();
+  switch (f.op) {
+    case 'contains':
+      return val.toLowerCase().includes(q);
+    case 'equals':
+      return val.toLowerCase() === q;
+    case 'startsWith':
+      return val.toLowerCase().startsWith(q);
+    case 'blank':
+      return val === '';
+    case 'notBlank':
+      return val !== '';
+    default:
+      return true;
+  }
+}
+
+function plantNamesOf(row: PersonRow): string {
+  return row.plants.map((p) => p.name).join(', ');
+}
+
+function roleNamesOf(row: PersonRow): string {
+  const names = new Set(row.plants.map((p) => p.role.name));
+  if (row.role) names.add(row.role.name);
+  return [...names].join(', ');
+}
+
+function matchesDerivedFilter(row: PersonRow, f: GridFilter): boolean {
+  switch (f.field) {
+    case 'plant':
+      if (f.op === 'equals' || f.op === 'startsWith') {
+        return row.plants.some((p) => matchesText(p.name, f));
+      }
+      return matchesText(plantNamesOf(row), f);
+    case 'role':
+      if (f.op === 'equals' || f.op === 'startsWith') {
+        const names = [
+          ...new Set([...row.plants.map((p) => p.role.name), ...(row.role ? [row.role.name] : [])]),
+        ];
+        return names.some((n) => matchesText(n, f));
+      }
+      return matchesText(roleNamesOf(row), f);
+    case 'phone':
+      return matchesText(row.phone, f);
+    case 'aadhaar':
+      return matchesText(row.aadhaar, f);
+    default:
+      return true;
+  }
+}
+
+function sortDerivedRows(rows: PersonRow[], sort: GridSort): PersonRow[] {
+  const val = (r: PersonRow): string =>
+    sort.field === 'plant' ? plantNamesOf(r) : sort.field === 'role' ? roleNamesOf(r) : '';
+  return [...rows].sort((a, b) => {
+    const va = val(a);
+    const vb = val(b);
+    if (va === '' || vb === '') {
+      if (va === vb) return 0;
+      return va === '' ? 1 : -1;
+    }
+    const cmp = va.localeCompare(vb);
+    return sort.dir === 'asc' ? cmp : -cmp;
+  });
 }
 
 /**
@@ -150,7 +231,16 @@ export class PeopleService {
     access: ResolvedAccess,
     query: PeopleQuery,
   ): Promise<Page<PersonRow> & { cards: PeopleCards }> {
-    // Cards use the Search filters but not their own dimension (clicking a card sets it).
+    const baseFilters = query.filters.filter(
+      (f) => f.field !== 'loginStatus' && f.field !== 'workingStatus',
+    );
+    const statusFilters = query.filters.filter(
+      (f) => f.field === 'loginStatus' || f.field === 'workingStatus',
+    );
+    const derivedFilters = baseFilters.filter((f) => !Object.hasOwn(GRID_COLUMNS, f.field));
+    const orderBy = gridOrderBy(query.sort, GRID_COLUMNS, DEFAULT_ORDER);
+
+    // Cards use the Search and non-status column filters (clicking a card sets its dimension).
     const base: Prisma.UserWhereInput = {
       AND: [
         searchWhere(query.q),
@@ -163,6 +253,7 @@ export class PeopleService {
               ],
             }
           : {},
+        ...(gridWhere(baseFilters, PEOPLE_GRID_FIELDS, GRID_COLUMNS) as Prisma.UserWhereInput[]),
       ],
     };
     const where: Prisma.UserWhereInput = {
@@ -170,43 +261,81 @@ export class PeopleService {
         base,
         query.loginStatus ? { loginStatus: query.loginStatus } : {},
         query.workingStatus ? { workingStatus: query.workingStatus } : {},
+        ...(gridWhere(statusFilters, PEOPLE_GRID_FIELDS, GRID_COLUMNS) as Prisma.UserWhereInput[]),
       ],
     };
+    const skip = (query.page - 1) * query.pageSize;
+
     return this.asActor(access, async (tx) => {
-      // One connection per transaction: run the queries one after another.
-      const records = await tx.user.findMany({
-        where,
+      if (derivedFilters.length === 0 && orderBy !== null) {
+        // One connection per transaction: run the queries one after another.
+        const records = await tx.user.findMany({
+          where,
+          select: personSelect,
+          orderBy,
+          skip,
+          take: query.pageSize,
+        });
+        const total = await tx.user.count({ where });
+        const byWorking = await tx.user.groupBy({
+          by: ['workingStatus'],
+          where: base,
+          _count: { _all: true },
+        });
+        const byLogin = await tx.user.groupBy({
+          by: ['loginStatus'],
+          where: base,
+          _count: { _all: true },
+        });
+        const working = (s: string): number =>
+          byWorking.find((r) => r.workingStatus === s)?._count._all ?? 0;
+        const login = (s: string): number =>
+          byLogin.find((r) => r.loginStatus === s)?._count._all ?? 0;
+        return {
+          rows: await this.toRows(tx, records),
+          total,
+          page: query.page,
+          pageSize: query.pageSize,
+          cards: {
+            working: working('WORKING'),
+            resigned: working('RESIGNED'),
+            activeLogins: login('ACTIVE'),
+            inactiveLogins: login('INACTIVE'),
+          },
+        };
+      }
+
+      const baseRecords = await tx.user.findMany({
+        where: base,
         select: personSelect,
-        orderBy: orderOf(query),
-        skip: (query.page - 1) * query.pageSize,
-        take: query.pageSize,
+        orderBy: orderBy ?? [...DEFAULT_ORDER],
       });
-      const total = await tx.user.count({ where });
-      const byWorking = await tx.user.groupBy({
-        by: ['workingStatus'],
-        where: base,
-        _count: { _all: true },
+      const baseRows = (await this.toRows(tx, baseRecords)).filter((row) =>
+        derivedFilters.every((f) => matchesDerivedFilter(row, f)),
+      );
+      const cards: PeopleCards = {
+        working: baseRows.filter((r) => r.workingStatus === 'WORKING').length,
+        resigned: baseRows.filter((r) => r.workingStatus === 'RESIGNED').length,
+        activeLogins: baseRows.filter((r) => r.loginStatus === 'ACTIVE').length,
+        inactiveLogins: baseRows.filter((r) => r.loginStatus === 'INACTIVE').length,
+      };
+      const filtered = baseRows.filter((r) => {
+        if (query.loginStatus && r.loginStatus !== query.loginStatus) return false;
+        if (query.workingStatus && r.workingStatus !== query.workingStatus) return false;
+        return statusFilters.every((f) =>
+          f.field === 'loginStatus'
+            ? (f.values ?? []).includes(r.loginStatus)
+            : (f.values ?? []).includes(r.workingStatus),
+        );
       });
-      const byLogin = await tx.user.groupBy({
-        by: ['loginStatus'],
-        where: base,
-        _count: { _all: true },
-      });
-      const working = (s: string): number =>
-        byWorking.find((r) => r.workingStatus === s)?._count._all ?? 0;
-      const login = (s: string): number =>
-        byLogin.find((r) => r.loginStatus === s)?._count._all ?? 0;
+      const sorted =
+        orderBy === null && query.sort ? sortDerivedRows(filtered, query.sort) : filtered;
       return {
-        rows: await this.toRows(tx, records),
-        total,
+        rows: sorted.slice(skip, skip + query.pageSize),
+        total: sorted.length,
         page: query.page,
         pageSize: query.pageSize,
-        cards: {
-          working: working('WORKING'),
-          resigned: working('RESIGNED'),
-          activeLogins: login('ACTIVE'),
-          inactiveLogins: login('INACTIVE'),
-        },
+        cards,
       };
     });
   }
