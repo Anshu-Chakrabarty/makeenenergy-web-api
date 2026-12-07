@@ -140,15 +140,23 @@ export class DailyExceptionsService {
         sentTo: `Plant Manager, ${name}`,
       });
     } else if (c.status === 'COMPLETED') {
-      await this.notices.reportSubmitted(tx, {
-        what: 'Daily Exception',
-        entity: 'daily_exception',
-        id,
-        plantId,
-        period: formatDate(reportDate),
+      // Same EXCEPTION_RAISED switch as flagged lines — so turning Daily Exception off
+      // also stops “all clear / submitted” notices (not REPORT_SUBMITTED / MIS).
+      const plant = await tx.plant.findUnique({ where: { id: plantId }, select: { name: true } });
+      const name = plant?.name ?? 'the plant';
+      const period = formatDate(reportDate);
+      await this.notices.notify(tx, {
+        category: 'SYSTEM',
+        event: 'EXCEPTION_RAISED',
+        title: `Daily Exception submitted — ${name} ${period}`.slice(0, 200),
+        body: `Daily Exception for ${name}, ${period} has been submitted. All 13 lines No, plant Operational.`,
         senderId: access.userId,
-        detail: 'All 13 lines No, plant Operational.',
+        plantId,
+        link: { entity: 'daily_exception', id },
+        recipients: await this.notices.plantManagers(tx, plantId),
+        canAcknowledge: true,
         dedupeKey: `exception-submitted:${id}`,
+        sentTo: `Plant Manager, ${name}`,
       });
     }
   }
