@@ -140,15 +140,23 @@ export class DailyExceptionsService {
         sentTo: `Plant Manager, ${name}`,
       });
     } else if (c.status === 'COMPLETED') {
-      await this.notices.reportSubmitted(tx, {
-        what: 'Daily Exception',
-        entity: 'daily_exception',
-        id,
-        plantId,
-        period: formatDate(reportDate),
+      // Same EXCEPTION_RAISED switch as flagged lines — so turning Daily Exception off
+      // also stops “all clear / submitted” notices (not REPORT_SUBMITTED / MIS).
+      const plant = await tx.plant.findUnique({ where: { id: plantId }, select: { name: true } });
+      const name = plant?.name ?? 'the plant';
+      const period = formatDate(reportDate);
+      await this.notices.notify(tx, {
+        category: 'SYSTEM',
+        event: 'EXCEPTION_RAISED',
+        title: `Daily Exception submitted — ${name} ${period}`.slice(0, 200),
+        body: `Daily Exception for ${name}, ${period} has been submitted. All 13 lines No, plant Operational.`,
         senderId: access.userId,
-        detail: 'All 13 lines No, plant Operational.',
+        plantId,
+        link: { entity: 'daily_exception', id },
+        recipients: await this.notices.plantManagers(tx, plantId),
+        canAcknowledge: true,
         dedupeKey: `exception-submitted:${id}`,
+        sentTo: `Plant Manager, ${name}`,
       });
     }
   }
@@ -226,9 +234,49 @@ export class DailyExceptionsService {
     const { from, to } = this.range(f);
     const base = this.rowsSql(scope, from, to);
     const status = f.status ?? null;
+    const term = f.q?.trim() ? f.q.trim().toLowerCase() : null;
     const counts = await tx.$queryRaw<{ status: ExceptionRowStatus; n: number }[]>`
       SELECT status, count(*)::int AS n FROM (${base}) r GROUP BY status`;
     const n = (s: ExceptionRowStatus): number => counts.find((c) => c.status === s)?.n ?? 0;
+    const cards = {
+      completed: n('COMPLETED'),
+      submitted: n('COMPLETED') + n('PENDING'),
+      pending: n('PENDING'),
+      partial: n('PARTIAL'),
+      notInitiated: n('NOT_INITIATED'),
+    };
+    // Search needs the full filtered set before page slice (plant / highlight / status text).
+    if (term) {
+      const raw = await tx.$queryRaw<RawRow[]>`
+        SELECT * FROM (${base}) r
+         WHERE (${status}::text IS NULL OR r.status = ${status}::text)
+         ORDER BY r.day DESC,
+                  CASE r.status WHEN 'PENDING' THEN 0 WHEN 'PARTIAL' THEN 1 WHEN 'NOT_INITIATED' THEN 2 ELSE 3 END,
+                  r.plant_name ASC`;
+      const names = await this.names(
+        tx,
+        raw.map((r) => r.entered_by_id),
+      );
+      const matched = raw
+        .map((r) => this.toRow(r, names))
+        .filter((r) => {
+          const hay = [
+            r.plant.name,
+            r.reportDate,
+            r.problemHighlight ?? '',
+            r.lapseNote ?? '',
+            r.status.replaceAll('_', ' '),
+          ]
+            .join(' ')
+            .toLowerCase();
+          return hay.includes(term);
+        });
+      return {
+        rows: matched.slice(offset, offset + limit),
+        total: matched.length,
+        cards,
+      };
+    }
     const raw = await tx.$queryRaw<RawRow[]>`
       SELECT * FROM (${base}) r
        WHERE (${status}::text IS NULL OR r.status = ${status}::text)
@@ -243,13 +291,7 @@ export class DailyExceptionsService {
     return {
       rows: raw.map((r) => this.toRow(r, names)),
       total: status ? n(status) : counts.reduce((a, c) => a + c.n, 0),
-      cards: {
-        completed: n('COMPLETED'),
-        submitted: n('COMPLETED') + n('PENDING'),
-        pending: n('PENDING'),
-        partial: n('PARTIAL'),
-        notInitiated: n('NOT_INITIATED'),
-      },
+      cards,
     };
   }
 

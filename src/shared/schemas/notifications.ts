@@ -216,9 +216,12 @@ export const LOG_EVENT_PREFIXES: readonly {
 }[] = [
   {
     event: 'REPORT_SUBMITTED',
-    prefixes: ['Daily MIS submitted', 'Monthly MIS submitted', 'Daily Exception submitted'],
+    prefixes: ['Daily MIS submitted', 'Monthly MIS submitted'],
   },
-  { event: 'EXCEPTION_RAISED', prefixes: ['Exception —'] },
+  {
+    event: 'EXCEPTION_RAISED',
+    prefixes: ['Exception —', 'Daily Exception submitted'],
+  },
   {
     event: 'REPORT_DECIDED',
     prefixes: [

@@ -302,6 +302,50 @@ export class ReviewService {
     return addDays(istToday(), -1);
   }
 
+  /**
+   * Open Review pack / Review graph on a day that already has Approved Daily MIS.
+   * Prefer yesterday when it has Approved rows; otherwise the newest Approved day.
+   */
+  async preferred(
+    access: ResolvedAccess,
+  ): Promise<{ date: string; month: string } | null> {
+    const scope = plantFilter(access, undefined, REVIEW_NEED.view);
+    if (!scope.all && scope.plantIds.length === 0) return null;
+    return this.asActor(access, async (tx) => {
+      const plantClause = scope.all ? {} : { plantId: { in: scope.plantIds } };
+      const yesterday = this.defaultDate();
+      const [yesterdayCount, latestDaily, latestMonthly] = await Promise.all([
+        tx.dailyMis.count({
+          where: {
+            ...plantClause,
+            status: 'APPROVED',
+            reportDate: dayOf(yesterday),
+          },
+        }),
+        tx.dailyMis.findFirst({
+          where: { ...plantClause, status: 'APPROVED' },
+          orderBy: { reportDate: 'desc' },
+          select: { reportDate: true },
+        }),
+        tx.monthlyMis.findFirst({
+          where: { ...plantClause, status: 'APPROVED' },
+          orderBy: { month: 'desc' },
+          select: { month: true },
+        }),
+      ]);
+      const date =
+        yesterdayCount > 0
+          ? yesterday
+          : latestDaily
+            ? isoDay(latestDaily.reportDate)
+            : yesterday;
+      const month = latestMonthly
+        ? isoDay(latestMonthly.month).slice(0, 7)
+        : monthOf(yesterday);
+      return { date, month };
+    });
+  }
+
   private async plants(tx: Tx, scope: PlantScope, upTo: string): Promise<PlantRef[]> {
     return tx.plant.findMany({
       where: {

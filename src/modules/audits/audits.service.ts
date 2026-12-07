@@ -11,6 +11,8 @@ import type { RequestContext } from '../../common/security/request-context';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService, type Tx } from '../../prisma/prisma.service';
 import {
+  AUDIT_FREQUENCY_LABEL,
+  OBSERVATION_URGENCY_LABEL,
   OBSERVATION_URGENCY_RANK,
   OPERATIONS_MESSAGES,
   istToday,
@@ -22,6 +24,8 @@ import {
   type AuditQuery,
   type AuditRow,
   type AuditSaveInput,
+  type GridFilter,
+  type GridSort,
   type ObservationCounts,
   type ObservationUrgency,
   type ObservationView,
@@ -45,6 +49,129 @@ const notFound = (): AppError =>
   new AppError(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, OPERATIONS_MESSAGES.auditNotFound);
 const conflict = (message: string): AppError =>
   new AppError(HttpStatus.CONFLICT, ErrorCode.CONFLICT, message);
+
+function matchesText(raw: string | null, f: GridFilter): boolean {
+  const val = (raw ?? '').trim();
+  const q = (f.value ?? '').trim().toLowerCase();
+  switch (f.op) {
+    case 'contains':
+      return val.toLowerCase().includes(q);
+    case 'equals':
+      return val.toLowerCase() === q;
+    case 'startsWith':
+      return val.toLowerCase().startsWith(q);
+    case 'blank':
+      return val === '';
+    case 'notBlank':
+      return val !== '';
+    default:
+      return true;
+  }
+}
+
+function matchesDate(raw: string | null, f: GridFilter): boolean {
+  if (!raw) return false;
+  const v = f.value ?? '';
+  switch (f.op) {
+    case 'eq':
+      return raw === v;
+    case 'before':
+      return raw < v;
+    case 'after':
+      return raw > v;
+    case 'between':
+      return raw >= v && raw <= (f.value2 ?? v);
+    default:
+      return true;
+  }
+}
+
+function textValueFor(row: AuditRow, field: string): string | null {
+  switch (field) {
+    case 'plant':
+      return row.plant.name;
+    case 'fy':
+      return row.fy;
+    case 'frequency':
+      return AUDIT_FREQUENCY_LABEL[row.frequency];
+    case 'attachment':
+      return row.attachment?.fileName ?? null;
+    default:
+      return null;
+  }
+}
+
+function matchesGridFilter(row: AuditRow, f: GridFilter): boolean {
+  if (f.field === 'auditType') return f.values ? f.values.includes(row.auditType) : true;
+  if (f.field === 'urgency') {
+    if (!f.values || f.values.length === 0) return true;
+    return row.urgency !== null && f.values.includes(row.urgency);
+  }
+  if (f.field === 'startDate') return matchesDate(row.startDate, f);
+  if (f.field === 'endDate') return matchesDate(row.endDate, f);
+  return matchesText(textValueFor(row, f.field), f);
+}
+
+function matchesSearch(row: AuditRow, q: string): boolean {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  return [
+    row.plant.name,
+    row.plant.code,
+    row.auditType,
+    row.fy,
+    AUDIT_FREQUENCY_LABEL[row.frequency],
+    row.attachment?.fileName ?? '',
+    row.urgency ? OBSERVATION_URGENCY_LABEL[row.urgency] : '',
+  ].some((s) => s.toLowerCase().includes(needle));
+}
+
+function urgencyRank(row: AuditRow): number {
+  return row.urgency ? OBSERVATION_URGENCY_RANK[row.urgency] : 4;
+}
+
+function sortValueFor(row: AuditRow, field: string): string | number | null {
+  switch (field) {
+    case 'plant':
+      return row.plant.name;
+    case 'auditType':
+      return row.auditType;
+    case 'fy':
+      return row.fy;
+    case 'frequency':
+      return AUDIT_FREQUENCY_LABEL[row.frequency];
+    case 'startDate':
+      return row.startDate;
+    case 'endDate':
+      return row.endDate;
+    case 'attachment':
+      return row.attachment?.fileName ?? null;
+    case 'urgency':
+      return urgencyRank(row);
+    default:
+      return null;
+  }
+}
+
+function compareRows(a: AuditRow, b: AuditRow, sort: GridSort | undefined): number {
+  const byUrgency = () =>
+    urgencyRank(a) - urgencyRank(b) ||
+    b.startDate.localeCompare(a.startDate) ||
+    a.plant.name.localeCompare(b.plant.name);
+  if (!sort) return byUrgency();
+  const va = sortValueFor(a, sort.field);
+  const vb = sortValueFor(b, sort.field);
+  if (va === null || vb === null) {
+    if (va !== vb) return va === null ? 1 : -1;
+    return byUrgency();
+  }
+  const cmp =
+    typeof va === 'number' && typeof vb === 'number'
+      ? va - vb
+      : String(va).localeCompare(String(vb));
+  if (cmp !== 0) return sort.dir === 'asc' ? cmp : -cmp;
+  return byUrgency();
+}
 
 interface ObsDates {
   status: 'PENDING' | 'COMPLIED';
@@ -152,8 +279,11 @@ export class AuditsService {
     if (f.status === 'COMPLIED') rows = rows.filter((r) => r.counts.complied > 0);
     if (f.status === 'PENDING') rows = rows.filter((r) => r.counts.pending > 0);
     if (f.status === 'OVERDUE') rows = rows.filter((r) => r.counts.overdue > 0);
-    const rank = (r: AuditRow): number => (r.urgency ? OBSERVATION_URGENCY_RANK[r.urgency] : 4);
-    rows.sort((a, b) => rank(a) - rank(b));
+    rows = rows.filter(
+      (r) =>
+        (!f.q || matchesSearch(r, f.q)) && (f.filters ?? []).every((flt) => matchesGridFilter(r, flt)),
+    );
+    rows.sort((a, b) => compareRows(a, b, f.sort));
     const ids = new Set(rows.map((r) => r.id));
     const cards: AuditCards = {
       totalRecommendations: records

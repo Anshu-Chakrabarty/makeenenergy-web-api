@@ -159,6 +159,8 @@ const exceptionFilterShape = z.object({
   from: isoDate,
   to: isoDate,
   status: z.enum(EXCEPTION_ROW_STATUSES).optional(),
+  /** Plant name, highlight, lapse note, or status text. */
+  q: z.string().trim().max(100).optional(),
 });
 export type DailyExceptionFilter = z.infer<typeof exceptionFilterShape>;
 

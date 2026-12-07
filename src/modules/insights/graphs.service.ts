@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { assertPlant, type PlantNeed } from '../../common/access/plant-scope';
+import {
+  assertPlant,
+  plantScope,
+  plantWhere,
+  type PlantNeed,
+} from '../../common/access/plant-scope';
 import { dayOf, isoDay } from '../../common/db/people-names';
 import type { RequestContext } from '../../common/security/request-context';
 import { Prisma } from '../../generated/prisma/client';
@@ -59,6 +64,12 @@ interface Series {
   unit?: string;
 }
 
+/** How many digits sit after the point (for table totals that mix 2-dp and 3-dp series). */
+function decimalScale(text: string): number {
+  const i = text.indexOf('.');
+  return i < 0 ? 0 : text.length - i - 1;
+}
+
 /** One chart plus its table: the table repeats the chart's numbers (GR-0). */
 function chart(
   def: Omit<GraphChart, 'table' | 'points'> & {
@@ -77,10 +88,12 @@ function chart(
   const rows = points.map((p) => {
     const cells = def.series.map((s) => p.values[s.key] ?? null);
     const present = cells.filter((c): c is string => c !== null);
+    // Stock gain/loss is 3 dp; diesel/power totals stay 2 dp. Match the widest value present.
+    const scale = present.reduce((max, v) => Math.max(max, decimalScale(v)), 2);
     return [
       p.tableLabel,
       ...cells,
-      ...(total ? [present.length === 0 ? null : sumDecimals(present, 2)] : []),
+      ...(total ? [present.length === 0 ? null : sumDecimals(present, scale)] : []),
     ];
   });
   return {
@@ -146,12 +159,69 @@ export class GraphsService {
     });
   }
 
+  /**
+   * Prefer the newest month that already has Approved Daily or Monthly MIS for this plant,
+   * so Graphs open on figures instead of an empty calendar month.
+   */
+  private async latestMonthWithFigures(tx: Tx, plantId: string): Promise<string | null> {
+    const [daily, monthly] = await Promise.all([
+      tx.dailyMis.findFirst({
+        where: { plantId, status: 'APPROVED' },
+        orderBy: { reportDate: 'desc' },
+        select: { reportDate: true },
+      }),
+      tx.monthlyMis.findFirst({
+        where: { plantId, status: 'APPROVED' },
+        orderBy: { month: 'desc' },
+        select: { month: true },
+      }),
+    ]);
+    const fromDaily = daily ? isoDay(daily.reportDate).slice(0, 7) : null;
+    const fromMonthly = monthly ? isoDay(monthly.month).slice(0, 7) : null;
+    if (fromDaily && fromMonthly) return fromDaily >= fromMonthly ? fromDaily : fromMonthly;
+    return fromDaily ?? fromMonthly;
+  }
+
+  /**
+   * First plant+month that already has Approved figures in this login's scope.
+   * Graphs otherwise open on the first plant name (often Barmer) with only Pending MIS.
+   */
+  async preferred(access: ResolvedAccess): Promise<{ plantId: string; month: string } | null> {
+    return this.asActor(access, async (tx) => {
+      const scope = plantScope(access, GRAPHS_NEED.view);
+      if (!scope.all && scope.plantIds.length === 0) return null;
+      const where = plantWhere(scope);
+      const [daily, monthly] = await Promise.all([
+        tx.dailyMis.findFirst({
+          where: { ...where, status: 'APPROVED' },
+          orderBy: { reportDate: 'desc' },
+          select: { plantId: true, reportDate: true },
+        }),
+        tx.monthlyMis.findFirst({
+          where: { ...where, status: 'APPROVED' },
+          orderBy: { month: 'desc' },
+          select: { plantId: true, month: true },
+        }),
+      ]);
+      const dailyMonth = daily ? isoDay(daily.reportDate).slice(0, 7) : null;
+      const monthlyMonth = monthly ? isoDay(monthly.month).slice(0, 7) : null;
+      if (daily && dailyMonth && monthly && monthlyMonth) {
+        return dailyMonth >= monthlyMonth
+          ? { plantId: daily.plantId, month: dailyMonth }
+          : { plantId: monthly.plantId, month: monthlyMonth };
+      }
+      if (daily && dailyMonth) return { plantId: daily.plantId, month: dailyMonth };
+      if (monthly && monthlyMonth) return { plantId: monthly.plantId, month: monthlyMonth };
+      return null;
+    });
+  }
+
   async view(access: ResolvedAccess, q: GraphsQuery): Promise<GraphsView> {
     assertPlant(access, q.plantId, GRAPHS_NEED.view);
-    const month = q.month ?? defaultMonth();
-    const months = monthsEnding(month, GRAPH_TREND_MONTHS);
-    const first = months[0] ?? month;
     return this.asActor(access, async (tx) => {
+      const month = q.month ?? (await this.latestMonthWithFigures(tx, q.plantId)) ?? defaultMonth();
+      const months = monthsEnding(month, GRAPH_TREND_MONTHS);
+      const first = months[0] ?? month;
       const plant = await tx.plant.findFirst({
         where: { id: q.plantId, deletedAt: null },
         select: { id: true, name: true, code: true },
@@ -219,9 +289,17 @@ export class GraphsService {
     }[],
     manHour: ManHourSetting,
   ): GraphChart[] {
+    // Prisma Decimals and plain ints/numbers both appear on Daily MIS (e.g. accuracy % vs
+    // cylFilled*). Treat both as figures — ints used to be skipped, which zeroed fill weights.
     const dec = (r: object, k: string, dp: number): string | null => {
       const v: unknown = Reflect.get(r, k);
-      return decimalLike(v) ? v.toFixed(dp) : null;
+      if (decimalLike(v)) return v.toFixed(dp);
+      if (typeof v === 'number' && Number.isFinite(v)) return v.toFixed(dp);
+      if (typeof v === 'string' && v.trim() !== '') {
+        const n = Number(v);
+        if (Number.isFinite(n)) return n.toFixed(dp);
+      }
+      return null;
     };
     const dayOfRow = (r: object): string => {
       const v: unknown = Reflect.get(r, 'reportDate');
@@ -323,7 +401,7 @@ export class GraphsService {
     return [
       chart({
         id: 1,
-        title: 'Monthly stock loss / gain',
+        title: 'Daily stock gain or loss',
         source: `Approved Daily MIS, stock gain or loss · ${monthLabel}`,
         kind: 'bar',
         unit: 'MT',
@@ -331,11 +409,11 @@ export class GraphsService {
         firstColumn: 'Date',
         points: perDay((r) => ({ gainLoss: dec(r, 'stockGainLoss', 3) }), s1),
         total: true,
-        note: 'A blank day has no approved Daily MIS. 0 is a saved zero. A day that is saved but not approved is marked.',
+        note: 'Business check: unexplained loss needs a yard count against receipts and despatch. Blank = no approved Daily MIS. 0 = a saved zero. Saved but not approved days are marked.',
       }),
       chart({
         id: 2,
-        title: 'Diesel consumed',
+        title: 'Diesel use by month',
         source: `Monthly MIS diesel · ${trend}`,
         kind: 'stacked',
         unit: 'litres',
@@ -346,11 +424,11 @@ export class GraphsService {
           s2,
         ),
         total: true,
-        note: null,
+        note: 'Business check: a jump in DG diesel usually means more generator running hours.',
       }),
       chart({
         id: 3,
-        title: 'Electricity units',
+        title: 'Electricity use by month',
         source: `Monthly MIS electricity · ${trend}`,
         kind: 'stacked',
         unit: 'kWh',
@@ -358,11 +436,11 @@ export class GraphsService {
         firstColumn: 'Month',
         points: monthCols((m) => ({ eb: fixed(m.ebUnits, 2), dg: fixed(m.dgUnits, 2) }), s3),
         total: true,
-        note: 'Unit is kWh. A month that is saved but not approved yet is shown and marked. A blank month has no Monthly MIS.',
+        note: 'Business check: higher EB with flat production can mean idle load. Unit is kWh. Saved but not approved months are marked; blank months have no Monthly MIS.',
       }),
       chart({
         id: 4,
-        title: 'Production per man hour',
+        title: 'Production and labour',
         source: `Approved Daily MIS, production and OT hours · ${trend}`,
         kind: 'line',
         unit: 'MT / hours',
@@ -375,21 +453,23 @@ export class GraphsService {
           const shifts = Number(s.totalShifts);
           const ot = Number(s.totalOtHours);
           const denom = shifts * shiftHours + (Number.isFinite(ot) ? ot : 0);
+          const production = s.totalProduction;
           const out: Record<string, string | null> = {
-            production: s.totalProduction,
+            production,
             otHours: s.totalOtHours,
+            // Skip the ratio when production was not saved — Decimal(null) used to 500 the page.
             perManHour:
-              denom > 0
-                ? new Prisma.Decimal(s.totalProduction).div(denom).toFixed(3)
+              denom > 0 && production !== null && production !== ''
+                ? new Prisma.Decimal(production).div(denom).toFixed(3)
                 : null,
           };
           return out;
         }),
-        note: `MT per man hour = production MT ÷ (shifts × ${String(shiftHours)} hours per shift + OT hours).`,
+        note: `Business check: rising OT with flat production means labour is not matching output. MT per man hour = production MT ÷ (shifts × ${String(shiftHours)} hours per shift + OT hours).`,
       }),
       chart({
         id: 5,
-        title: 'Cost per MT',
+        title: 'Cost of one tonne',
         source: `Monthly MIS operating cost and tender cost per MT · ${trend}`,
         kind: 'line',
         unit: 'Rs. / MT',
@@ -402,11 +482,11 @@ export class GraphsService {
           }),
           s5,
         ),
-        note: null,
+        note: 'Business check: operating cost above tender means the plant is running dearer than the contract rate.',
       }),
       chart({
         id: 6,
-        title: 'Spare usage',
+        title: 'Spare parts used',
         source: `Monthly MIS spare usage · ${trend}`,
         kind: 'grouped',
         unit: '%',
@@ -421,11 +501,11 @@ export class GraphsService {
           }),
           s6,
         ),
-        note: null,
+        note: 'Business check: a sharp rise in seals or O-rings often points to leaks or sealing issues on the line.',
       }),
       chart({
         id: 7,
-        title: 'Filling accuracy',
+        title: 'Cylinder filling accuracy',
         source: `Approved Daily MIS filling accuracy, weighted by cylinders filled · ${trend}`,
         kind: 'stacked100',
         unit: '%',
@@ -460,11 +540,11 @@ export class GraphsService {
             beyond: weighted('accuracyBeyond100'),
           };
         }),
-        note: 'Each day is weighted by the cylinders filled that day. A blank month has no approved Daily MIS.',
+        note: 'Business check: growth in “beyond ±100 g” needs a filling-station check. Each day is weighted by cylinders filled. Blank month = no approved Daily MIS.',
       }),
       chart({
         id: 8,
-        title: 'Productivity — stock, receipt, dispatch',
+        title: 'Stock, receipts and despatch',
         source: `Approved Daily MIS, physical stock, receipts and despatch · ${monthLabel}`,
         kind: 'line',
         unit: 'MT',
@@ -486,7 +566,7 @@ export class GraphsService {
           }),
           s8,
         ),
-        note: 'A blank is a day with no approved Daily MIS. 0 is a saved zero.',
+        note: 'Business check: despatch without matching receipts should draw stock down; the reverse builds stock. Blank = no approved Daily MIS. 0 = a saved zero.',
       }),
     ];
   }

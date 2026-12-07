@@ -121,17 +121,44 @@ export class DashboardService {
       (scope('DAILY_MIS') !== null || scope('DAILY_EXCEPTIONS') !== null);
 
     return this.asActor(access, async (tx) => {
-      const lic = licences ? await this.licenceRows(tx, licences) : null;
-      const obs = audit ? await this.auditOverdueRows(tx, audit) : null;
+      // Independent reads run together so the first dashboard paint is not a long waterfall.
+      const [
+        lic,
+        obs,
+        dailyPending,
+        monthlyPending,
+        openExceptionCounts,
+        notInitiatedCount,
+        pending,
+        openExceptions,
+      ] = await Promise.all([
+        licences ? this.licenceRows(tx, licences) : Promise.resolve(null),
+        audit ? this.auditOverdueRows(tx, audit) : Promise.resolve(null),
+        daily ? this.dailyPendingCount(tx, daily, period) : Promise.resolve(0),
+        monthly ? this.monthlyPendingCount(tx, monthly, period) : Promise.resolve(0),
+        exceptions ? this.openExceptionCounts(tx, exceptions, period) : Promise.resolve(null),
+        reportsVisible
+          ? this.notInitiated(
+              tx,
+              q.plantId !== undefined
+                ? { all: false, plantIds: [q.plantId] }
+                : plantScope(access, DASHBOARD),
+              notInitiatedDate,
+            )
+          : Promise.resolve(null),
+        daily || monthly ? this.pending(tx, access, daily, monthly, period) : Promise.resolve(null),
+        exceptions ? this.openExceptions(tx, exceptions, period) : Promise.resolve(null),
+      ]);
+      const byPlant = await this.byPlant(tx, { daily, monthly, exceptions, period, lic, obs });
       const cards: DashboardCards = {
         waiting:
           daily || monthly
             ? {
-                daily: daily ? await this.dailyPendingCount(tx, daily, period) : 0,
-                monthly: monthly ? await this.monthlyPendingCount(tx, monthly, period) : 0,
+                daily: dailyPending,
+                monthly: monthlyPending,
               }
             : null,
-        openExceptions: exceptions ? await this.openExceptionCounts(tx, exceptions, period) : null,
+        openExceptions: openExceptionCounts,
         licences: lic
           ? {
               due: lic.filter((r) => r.status === 'DUE').length,
@@ -139,24 +166,16 @@ export class DashboardService {
             }
           : null,
         auditOverdue: obs ? obs.length : null,
-        notInitiated: reportsVisible
-          ? await this.notInitiated(
-              tx,
-              q.plantId !== undefined
-                ? { all: false, plantIds: [q.plantId] }
-                : plantScope(access, DASHBOARD),
-              notInitiatedDate,
-            )
-          : null,
+        notInitiated: notInitiatedCount,
         notInitiatedDate,
       };
       return {
         cards,
-        pending: daily || monthly ? await this.pending(tx, access, daily, monthly, period) : null,
-        openExceptions: exceptions ? await this.openExceptions(tx, exceptions, period) : null,
+        pending,
+        openExceptions,
         licences: lic ? lic.slice(0, DASHBOARD_TABLE_ROWS) : null,
         auditOverdue: obs ? obs.slice(0, DASHBOARD_TABLE_ROWS) : null,
-        byPlant: await this.byPlant(tx, { daily, monthly, exceptions, period, lic, obs }),
+        byPlant,
       };
     });
   }
