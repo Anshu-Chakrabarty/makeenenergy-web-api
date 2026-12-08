@@ -965,6 +965,23 @@ export interface ReviewPack extends Page<ReviewPackRow> {
   files: ReviewFile[];
 }
 
+/** KPI strip + summary for Management Review — grid loads separately. */
+export interface ReviewPackHeader {
+  kind: ReviewPack['kind'];
+  period: string;
+  cards: ReviewPack['cards'];
+  summary: ReviewPack['summary'];
+}
+
+/** Plant grid page + files for Management Review. */
+export interface ReviewPackGrid extends Page<ReviewPackRow> {
+  kind: ReviewPack['kind'];
+  period: string;
+  rows: ReviewPackRow[];
+  totals: ReviewPackTotals;
+  files: ReviewFile[];
+}
+
 export interface Comparison {
   mode: 'PLANTS' | 'DATES';
   title: string;
@@ -1001,6 +1018,14 @@ export interface GraphsView {
   /** The six months shown by trend charts, oldest first. */
   months: string[];
   charts: GraphChart[];
+  manHour: { enabled: boolean; hoursPerShift: number | null };
+}
+
+/** Plant/month chrome for Graphs — charts load on a separate route. */
+export interface GraphsMeta {
+  plant: PlantRef;
+  month: string;
+  months: string[];
   manHour: { enabled: boolean; hoursPerShift: number | null };
 }
 

@@ -32,6 +32,8 @@ import {
   type PlantRef,
   type ReviewFile,
   type ReviewPack,
+  type ReviewPackGrid,
+  type ReviewPackHeader,
   type ReviewPackQuery,
   type ReviewPackRow,
   type GridFilter,
@@ -477,6 +479,25 @@ export class ReviewService {
         files: await this.files(tx, access, exceptions),
       };
     });
+  }
+
+  async header(access: ResolvedAccess, q: ReviewPackQuery): Promise<ReviewPackHeader> {
+    const p = await this.pack(access, q);
+    return { kind: p.kind, period: p.period, cards: p.cards, summary: p.summary };
+  }
+
+  async grid(access: ResolvedAccess, q: ReviewPackQuery): Promise<ReviewPackGrid> {
+    const p = await this.pack(access, q);
+    return {
+      kind: p.kind,
+      period: p.period,
+      rows: p.rows,
+      total: p.total,
+      totals: p.totals,
+      page: p.page,
+      pageSize: p.pageSize,
+      files: p.files,
+    };
   }
 
   /** Month pack rows: Monthly MIS status + highlight, and the month's daily figures (MR-6). */

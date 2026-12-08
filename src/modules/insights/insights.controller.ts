@@ -17,11 +17,21 @@ import {
   reviewPackQuerySchema,
   searchQuerySchema,
   type Comparison,
+  type DashboardAuditRow,
+  type DashboardCards,
+  type DashboardExceptionRow,
+  type DashboardLicenceRow,
+  type DashboardPendingRow,
+  type DashboardPlantLoad,
   type DashboardView,
+  type GraphChart,
+  type GraphsMeta,
   type GraphsView,
   type ManHourSetting,
   type PlantPerformance,
   type ReviewPack,
+  type ReviewPackGrid,
+  type ReviewPackHeader,
   type SearchHit,
 } from '../../shared';
 import type { ResolvedAccess } from '../access/access.service';
@@ -58,6 +68,60 @@ export class DashboardController {
     @Query() q: DashboardQueryDto,
   ): Promise<DashboardView> {
     return this.dashboard.view(access, q);
+  }
+
+  @RequireModule('DASHBOARD', 'VIEW')
+  @Get('cards')
+  cards(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: DashboardQueryDto,
+  ): Promise<DashboardCards> {
+    return this.dashboard.cards(access, q);
+  }
+
+  @RequireModule('DASHBOARD', 'VIEW')
+  @Get('pending')
+  pending(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: DashboardQueryDto,
+  ): Promise<DashboardPendingRow[] | null> {
+    return this.dashboard.pendingRows(access, q);
+  }
+
+  @RequireModule('DASHBOARD', 'VIEW')
+  @Get('exceptions')
+  exceptions(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: DashboardQueryDto,
+  ): Promise<DashboardExceptionRow[] | null> {
+    return this.dashboard.exceptionRows(access, q);
+  }
+
+  @RequireModule('DASHBOARD', 'VIEW')
+  @Get('licences')
+  licences(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: DashboardQueryDto,
+  ): Promise<DashboardLicenceRow[] | null> {
+    return this.dashboard.licenceTable(access, q);
+  }
+
+  @RequireModule('DASHBOARD', 'VIEW')
+  @Get('audit')
+  audit(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: DashboardQueryDto,
+  ): Promise<DashboardAuditRow[] | null> {
+    return this.dashboard.auditTable(access, q);
+  }
+
+  @RequireModule('DASHBOARD', 'VIEW')
+  @Get('by-plant')
+  byPlant(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: DashboardQueryDto,
+  ): Promise<DashboardPlantLoad[]> {
+    return this.dashboard.plantLoad(access, q);
   }
 
   @RequireModule('DASHBOARD', 'VIEW')
@@ -119,6 +183,24 @@ export class ReviewController {
   }
 
   @RequireModule('MANAGEMENT_REVIEW', 'VIEW')
+  @Get('header')
+  header(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: ReviewPackDto,
+  ): Promise<ReviewPackHeader> {
+    return this.review.header(access, q);
+  }
+
+  @RequireModule('MANAGEMENT_REVIEW', 'VIEW')
+  @Get('grid')
+  grid(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: ReviewPackDto,
+  ): Promise<ReviewPackGrid> {
+    return this.review.grid(access, q);
+  }
+
+  @RequireModule('MANAGEMENT_REVIEW', 'VIEW')
   @Get('comparison')
   comparison(
     @CurrentAccess() access: ResolvedAccess,
@@ -176,6 +258,21 @@ export class GraphsController {
   @Get()
   view(@CurrentAccess() access: ResolvedAccess, @Query() q: GraphsQueryDto): Promise<GraphsView> {
     return this.graphs.view(access, q);
+  }
+
+  @RequireModule('GRAPHS', 'VIEW')
+  @Get('meta')
+  meta(@CurrentAccess() access: ResolvedAccess, @Query() q: GraphsQueryDto): Promise<GraphsMeta> {
+    return this.graphs.meta(access, q);
+  }
+
+  @RequireModule('GRAPHS', 'VIEW')
+  @Get('charts')
+  charts(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: GraphsQueryDto,
+  ): Promise<GraphChart[]> {
+    return this.graphs.chartsOnly(access, q);
   }
 
   @AdminOnly()
