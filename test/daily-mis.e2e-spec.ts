@@ -253,14 +253,15 @@ describe('approve, return, reopen (APPR-1…5, BEV-2, UXV-8)', () => {
     version = (r.body as DailyMisDetail).version;
   });
 
-  it('only the plant’s approver sees the row in the queue, oldest first', async () => {
+  it('only the plant’s approver sees the row in the queue, newest first', async () => {
     const ravi = await as(RAVI);
     const q = (await call(ravi, 'get', '/api/daily-mis/queue').expect(200))
       .body as ApprovalQueueItem[];
     expect(q.length).toBeGreaterThan(0);
     expect(q.every((i) => i.plant.code === 'HPY-011')).toBe(true);
     const times = q.map((i) => i.waitingHours);
-    expect([...times].sort((a, b) => b - a)).toEqual(times);
+    // Newest first → shortest wait at the top.
+    expect([...times].sort((a, b) => a - b)).toEqual(times);
     expect(q.some((i) => i.id === id)).toBe(true);
     const asha = await as(ASHA);
     await call(asha, 'get', '/api/daily-mis/queue').expect(403);

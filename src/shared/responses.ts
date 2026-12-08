@@ -322,7 +322,7 @@ export interface DailyMisRevision extends DailyMisRevisionRef {
   derived: DailyMisDerived;
 }
 
-/** Approval queue row (APPR-Q1): Pending, oldest first. */
+/** Approval queue row (APPR-Q1): Pending, newest first. */
 export interface ApprovalQueueItem {
   id: string;
   module: 'DAILY_MIS' | 'MONTHLY_MIS';

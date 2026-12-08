@@ -940,7 +940,7 @@ export class MonthlyMisService {
     });
   }
 
-  /** Approval queue (APPR-Q1): Pending Monthly rows the person may approve, oldest first. */
+  /** Approval queue (APPR-Q1): Pending Monthly rows the person may approve, newest first. */
   async queue(access: ResolvedAccess, plantId: string | undefined): Promise<ApprovalQueueItem[]> {
     const scope = plantFilter(access, plantId, NEED.approve);
     return this.asActor(access, async (tx) => {
@@ -960,7 +960,7 @@ export class MonthlyMisService {
           version: true,
           plant: { select: { id: true, name: true, code: true } },
         },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 500,
       });
       const names = await this.names(

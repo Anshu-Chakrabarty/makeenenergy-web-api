@@ -528,7 +528,7 @@ export class DashboardService {
     return rows[0]?.n ?? 0;
   }
 
-  /** DASH-5: Pending Daily and Monthly rows, oldest first, with Approve / Return per plant role. */
+  /** DASH-5: Pending Daily and Monthly rows, newest first, with Approve / Return per plant role. */
   private async pending(
     tx: Tx,
     access: ResolvedAccess,
@@ -549,7 +549,7 @@ export class DashboardService {
         ? tx.dailyMis.findMany({
             where: this.dailyWhere(daily, period),
             select: { ...select, reportDate: true },
-            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take: DASHBOARD_TABLE_ROWS,
           })
         : [],
@@ -557,7 +557,7 @@ export class DashboardService {
         ? tx.monthlyMis.findMany({
             where: this.monthlyWhere(monthly, period),
             select: { ...select, month: true },
-            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take: DASHBOARD_TABLE_ROWS,
           })
         : [],
@@ -603,7 +603,7 @@ export class DashboardService {
         },
       })),
     ];
-    rows.sort((a, b) => a.at.getTime() - b.at.getTime() || a.row.id.localeCompare(b.row.id));
+    rows.sort((a, b) => b.at.getTime() - a.at.getTime() || b.row.id.localeCompare(a.row.id));
     return rows.slice(0, DASHBOARD_TABLE_ROWS).map((r) => r.row);
   }
 

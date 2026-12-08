@@ -192,34 +192,15 @@ export class DailyMisService {
   }
 
   /**
-   * Bounds for the Not-started count. The table applies a report date only when
-   * the caller sent one, so a missing start counts from each plant's own start
-   * and a missing end stops at today.
+   * Bounds for the Not-started count and the period caption. Chosen dates win;
+   * when the screen opens with no date, both ends are today so the caption and
+   * not-initiated card stay on the recent day (never an epoch / 1970 window).
    */
   range(f: DailyMisFilter): { from: string; to: string } {
     const today = istToday();
     const to = f.to ?? (f.from && f.from > today ? f.from : today);
-    const from = f.from ?? '1970-01-01';
+    const from = f.from ?? to;
     return { from, to };
-  }
-
-  /** Earliest saved Daily MIS report date in scope when the caller omits `from`. */
-  private async firstReportDate(
-    tx: Tx,
-    scope: PlantScope,
-    f: DailyMisFilter,
-    fallback: string,
-  ): Promise<string> {
-    if (f.from) return f.from;
-    const agg = await tx.dailyMis.aggregate({
-      where: {
-        ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
-        ...(f.to ? { reportDate: { lte: dateOf(f.to) } } : {}),
-        plant: { deletedAt: null },
-      },
-      _min: { reportDate: true },
-    });
-    return agg._min.reportDate ? iso(agg._min.reportDate) : fallback;
   }
 
   /**
@@ -424,7 +405,6 @@ export class DailyMisService {
         notInitiated: await this.notInitiated(tx, scope, from, to),
       };
       const totals = await this.totals(tx, where);
-      const displayFrom = await this.firstReportDate(tx, scope, q, to);
       const names = await this.names(
         tx,
         records.map((r) => r.enteredById),
@@ -434,7 +414,7 @@ export class DailyMisService {
         total,
         page: q.page,
         pageSize: q.pageSize,
-        from: displayFrom,
+        from,
         to,
         cards,
         totals,
@@ -470,14 +450,14 @@ export class DailyMisService {
         tx,
         records.map((r) => r.enteredById),
       );
-      const displayFrom = await this.firstReportDate(tx, scope, f, to);
+      const { from } = this.range(f);
       const plant = f.plantId
         ? await tx.plant.findUnique({ where: { id: f.plantId }, select: { name: true } })
         : null;
       return {
         rows: records.map((r) => this.toListRow(r, names)),
         totals: await this.totals(tx, where),
-        from: displayFrom,
+        from,
         to,
         plantName: plant?.name ?? null,
       };
@@ -957,7 +937,7 @@ export class DailyMisService {
     });
   }
 
-  /** Approval queue (APPR-Q1): Pending rows the person may approve, oldest first. */
+  /** Approval queue (APPR-Q1): Pending rows the person may approve, newest first. */
   async queue(access: ResolvedAccess, plantId: string | undefined): Promise<ApprovalQueueItem[]> {
     const scope = plantFilter(access, plantId, NEED.approve);
     return this.asActor(access, async (tx) => {
@@ -976,7 +956,7 @@ export class DailyMisService {
           version: true,
           plant: { select: { id: true, name: true, code: true } },
         },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 500,
       });
       const names = await this.names(
