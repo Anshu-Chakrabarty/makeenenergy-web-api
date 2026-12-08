@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { ACTIONS, MODULES, MODULE_SETTINGS, type Action, type Module } from '../access';
 import { LOGIN_STATUSES, WORKING_STATUSES } from '../enums';
+import { gridQueryShape, type GridFieldMap } from './grid';
 
 /** Exact texts for the People, Role access and Designation map screens. */
 export const PEOPLE_MESSAGES = {
@@ -52,15 +53,31 @@ const optionalSearch = z
 const page = z.coerce.number().int().min(1).max(100_000).default(1);
 const pageSize = z.coerce.number().int().min(1).max(200).default(50);
 
-/** People table filters (spec “Search filters per page” 9 / BTN-P8) + paging. */
+/**
+ * Columns of the People grid that can be filtered and sorted (`name`, `plant`, `role`, etc.).
+ * Phone and Aadhaar remain un-sortable and filter only on masked values in the service (SEC-12).
+ */
+export const PEOPLE_GRID_FIELDS = {
+  name: { kind: 'text', label: 'Employee name' },
+  plant: { kind: 'text', label: 'Plant' },
+  role: { kind: 'text', label: 'Role' },
+  designation: { kind: 'text', label: 'Designation (KEKA)' },
+  employeeCode: { kind: 'text', label: 'Employee code' },
+  email: { kind: 'text', label: 'Email' },
+  phone: { kind: 'text', label: 'Phone', sortable: false },
+  aadhaar: { kind: 'text', label: 'Aadhaar no', sortable: false },
+  loginStatus: { kind: 'enum', options: LOGIN_STATUSES, label: 'Login' },
+  workingStatus: { kind: 'enum', options: WORKING_STATUSES, label: 'Working / Resigned' },
+} as const satisfies GridFieldMap;
+export type PeopleGridField = keyof typeof PEOPLE_GRID_FIELDS;
+
+/** People table filters (spec “Search filters per page” 9 / BTN-P8) + grid query + paging. */
 export const peopleQuerySchema = z.object({
+  ...gridQueryShape(PEOPLE_GRID_FIELDS),
   plantId: z.uuid().optional(),
   roleId: z.uuid().optional(),
   loginStatus: z.enum(LOGIN_STATUSES).optional(),
   workingStatus: z.enum(WORKING_STATUSES).optional(),
-  q: optionalSearch,
-  sort: z.enum(['name', 'employeeCode', 'designation', 'lastLoginAt']).default('name'),
-  dir: z.enum(['asc', 'desc']).default('asc'),
   page,
   pageSize,
 });

@@ -203,6 +203,25 @@ export class DailyMisService {
     return { from, to };
   }
 
+  /** Earliest saved Daily MIS report date in scope when the caller omits `from`. */
+  private async firstReportDate(
+    tx: Tx,
+    scope: PlantScope,
+    f: DailyMisFilter,
+    fallback: string,
+  ): Promise<string> {
+    if (f.from) return f.from;
+    const agg = await tx.dailyMis.aggregate({
+      where: {
+        ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
+        ...(f.to ? { reportDate: { lte: dateOf(f.to) } } : {}),
+        plant: { deletedAt: null },
+      },
+      _min: { reportDate: true },
+    });
+    return agg._min.reportDate ? iso(agg._min.reportDate) : fallback;
+  }
+
   /**
    * The one query object behind the table AND its download (BEV-6): plant scope, date window,
    * status, the grid's column filters and its search. Without `withStatus` (the KPI cards) both
@@ -405,6 +424,7 @@ export class DailyMisService {
         notInitiated: await this.notInitiated(tx, scope, from, to),
       };
       const totals = await this.totals(tx, where);
+      const displayFrom = await this.firstReportDate(tx, scope, q, to);
       const names = await this.names(
         tx,
         records.map((r) => r.enteredById),
@@ -414,7 +434,7 @@ export class DailyMisService {
         total,
         page: q.page,
         pageSize: q.pageSize,
-        from,
+        from: displayFrom,
         to,
         cards,
         totals,
@@ -434,7 +454,7 @@ export class DailyMisService {
     plantName: string | null;
   }> {
     const scope = plantFilter(access, f.plantId, NEED.download);
-    const { from, to } = this.range(f);
+    const { to } = this.range(f);
     return this.asActor(access, async (tx) => {
       const where = await this.where(tx, scope, f, true);
       const total = await tx.dailyMis.count({ where });
@@ -450,13 +470,14 @@ export class DailyMisService {
         tx,
         records.map((r) => r.enteredById),
       );
+      const displayFrom = await this.firstReportDate(tx, scope, f, to);
       const plant = f.plantId
         ? await tx.plant.findUnique({ where: { id: f.plantId }, select: { name: true } })
         : null;
       return {
         rows: records.map((r) => this.toListRow(r, names)),
         totals: await this.totals(tx, where),
-        from,
+        from: displayFrom,
         to,
         plantName: plant?.name ?? null,
       };

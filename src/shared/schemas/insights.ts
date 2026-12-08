@@ -55,7 +55,7 @@ export const DASHBOARD_MODULES = [
 export type DashboardModule = (typeof DASHBOARD_MODULES)[number];
 
 export const DASHBOARD_MODULE_LABEL: Readonly<Record<DashboardModule, string>> = {
-  ALL: 'All modules',
+  ALL: 'All Modules',
   DAILY_MIS: 'Daily MIS',
   MONTHLY_MIS: 'Monthly MIS',
   DAILY_EXCEPTIONS: 'Daily Exceptions',
@@ -95,22 +95,22 @@ export type ReviewLayout = (typeof REVIEW_LAYOUTS)[number];
 /** Columns supported by the Management Review server-side grid. */
 export const REVIEW_GRID_FIELDS = {
   plant: { kind: 'text', label: 'Plant' },
-  status: { kind: 'text', label: 'MIS status' },
-  stockGainLoss: { kind: 'number', scale: 3, label: 'Stock gain / loss (MT)' },
-  eldPct: { kind: 'number', scale: 2, label: 'Sort-out ELD %' },
-  oldPct: { kind: 'number', scale: 2, label: 'Sort-out OLD %' },
+  status: { kind: 'text', label: 'MIS Status' },
+  stockGainLoss: { kind: 'number', scale: 3, label: 'Stock Gain / Loss (MT)' },
+  eldPct: { kind: 'number', scale: 2, label: 'Sort-Out ELD %' },
+  oldPct: { kind: 'number', scale: 2, label: 'Sort-Out OLD %' },
   breakdownMinutes: { kind: 'number', scale: 0, label: 'Breakdown (min)' },
-  marketReturns: { kind: 'number', scale: 0, label: 'Market returns' },
+  marketReturns: { kind: 'number', scale: 0, label: 'Market Returns' },
   accuracyZero: { kind: 'number', scale: 2, label: 'Accuracy 0 gms %' },
-  exceptionText: { kind: 'text', label: 'Exception highlight' },
+  exceptionText: { kind: 'text', label: 'Exception Highlight' },
   exceptionStatus: {
     kind: 'enum',
     options: ['NOT_INITIATED', 'PARTIAL', 'PENDING', 'COMPLETED'],
-    label: 'Exception status',
+    label: 'Exception Status',
   },
-  lapseDay: { kind: 'number', scale: 0, label: 'Lapse days' },
-  lapseMonth: { kind: 'number', scale: 0, label: 'Lapse months' },
-  lapseYear: { kind: 'number', scale: 0, label: 'Lapse years' },
+  lapseDay: { kind: 'number', scale: 0, label: 'Lapse Days' },
+  lapseMonth: { kind: 'number', scale: 0, label: 'Lapse Months' },
+  lapseYear: { kind: 'number', scale: 0, label: 'Lapse Years' },
 } as const satisfies GridFieldMap;
 export type ReviewGridField = keyof typeof REVIEW_GRID_FIELDS;
 
