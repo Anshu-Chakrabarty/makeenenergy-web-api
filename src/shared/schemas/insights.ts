@@ -37,9 +37,19 @@ const pastMonth = z
   .refine((v) => !isIsoMonth(v) || !isFutureIstMonth(v), MONTHLY_MIS_MESSAGES.monthFuture)
   .optional();
 
-function oneOf(v: { date?: string | undefined; month?: string | undefined }, ctx: z.RefinementCtx) {
-  if (v.date && v.month)
+function oneOf(
+  v: {
+    date?: string | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    month?: string | undefined;
+  },
+  ctx: z.RefinementCtx,
+) {
+  if ((v.date || v.from || v.to) && v.month)
     ctx.addIssue({ code: 'custom', path: ['month'], message: INSIGHT_MESSAGES.dateOrMonth });
+  if (v.from && v.to && v.to < v.from)
+    ctx.addIssue({ code: 'custom', path: ['to'], message: 'End date must be on or after start date.' });
 }
 
 // ───────────────────────────────────────────── Dashboard (DASH-*, BTN-D1…D4)
@@ -118,6 +128,8 @@ const reviewPackFilterShape = z.object({
   ...gridQueryShape(REVIEW_GRID_FIELDS),
   plantId: z.uuid().optional(),
   date: pastDate,
+  from: pastDate,
+  to: pastDate,
   month: pastMonth,
 });
 
