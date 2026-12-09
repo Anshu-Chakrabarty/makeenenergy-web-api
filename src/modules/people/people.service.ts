@@ -348,7 +348,8 @@ export class PeopleService {
       const records = await tx.user.findMany({
         where,
         select: personSelect,
-        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        // Active above Inactive by default; name is the tie-breaker.
+        orderBy: [{ loginStatus: 'asc' }, { name: 'asc' }, { id: 'asc' }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
       });
