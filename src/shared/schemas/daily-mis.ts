@@ -125,6 +125,17 @@ function checkRange(
   }
 }
 
+/** Latest non-draft Daily MIS strictly before a date (prior-day carry-forward). */
+export const dailyMisPriorQuerySchema = z.object({
+  plantId: z.uuid(),
+  date: z
+    .string()
+    .trim()
+    .min(1, FIELD_MESSAGES.dateRequired)
+    .refine((v) => isIsoDate(v), FIELD_MESSAGES.dateInvalid),
+});
+export type DailyMisPriorQuery = z.infer<typeof dailyMisPriorQuerySchema>;
+
 export const dailyMisQuerySchema = dailyMisFilterShape
   .extend({
     page: z.coerce.number().int().min(1).max(100_000).default(1),

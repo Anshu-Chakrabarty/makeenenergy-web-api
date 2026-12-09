@@ -466,6 +466,36 @@ export class DailyMisService {
     return this.asActor(access, (tx) => this.detail(tx, access, id));
   }
 
+  /**
+   * Latest non-draft Daily MIS before `date` for the plant (Approved preferred, then Pending, then Returned).
+   * Used for yesterday values and carry-over on the entry form.
+   */
+  async prior(
+    access: ResolvedAccess,
+    plantId: string,
+    date: string,
+  ): Promise<DailyMisDetail | null> {
+    assertPlant(access, plantId, NEED.view);
+    return this.asActor(access, async (tx) => {
+      await this.plantExists(tx, plantId);
+      const before = dateOf(date);
+      for (const status of ['APPROVED', 'PENDING', 'RETURNED'] as const) {
+        const row = await tx.dailyMis.findFirst({
+          where: {
+            plantId,
+            status,
+            reportDate: { lt: before },
+            plant: { deletedAt: null },
+          },
+          orderBy: { reportDate: 'desc' },
+          select: { id: true },
+        });
+        if (row) return this.detail(tx, access, row.id);
+      }
+      return null;
+    });
+  }
+
   private async detail(tx: Tx, access: ResolvedAccess, id: string): Promise<DailyMisDetail> {
     const r = await tx.dailyMis.findUnique({
       where: { id },

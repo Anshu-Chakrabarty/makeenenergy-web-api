@@ -21,6 +21,7 @@ import {
   istCurrentMonth,
   lastThreeMonthsStartMonth,
   waitingDays,
+  istToday,
   lastDayOfMonth,
   sumDecimals,
   type ApprovalQueueItem,
@@ -36,6 +37,8 @@ import {
   type MonthlyMisQuery,
   type MonthlyMisSaveInput,
   type MonthlyMisTotals,
+  type MonthlySummaryDay,
+  type MonthlySummaryDayStatus,
   type MonthlySummaryView,
   type PersonRef,
   type ReportStatus,
@@ -78,6 +81,7 @@ const conflict = (message: string): AppError =>
 const waiting = (from: Date, to: Date): number => Math.round(hoursBetween(from, to) * 10) / 10;
 
 const monthKey = (d: Date): string => d.toISOString().slice(0, 7);
+const iso = (d: Date): string => d.toISOString().slice(0, 10);
 const dateOf = (v: string): Date => new Date(`${v}T00:00:00.000Z`);
 const monthDate = (month: string): Date => dateOf(firstDayOfMonth(month));
 
@@ -203,6 +207,43 @@ export class MonthlyMisService {
   }
 
   /** Items 1–25 from the Approved Daily rows of each plant in one month (one query). */
+  /** Day strip for Section A: every calendar day in the month with its Daily MIS status (IST). */
+  private async monthDayStrip(
+    tx: Tx,
+    plantId: string,
+    month: string,
+    now: Date = new Date(),
+  ): Promise<MonthlySummaryDay[]> {
+    const today = istToday(now);
+    const dim = daysInMonth(month);
+    const rows = await tx.dailyMis.findMany({
+      where: {
+        plantId,
+        reportDate: {
+          gte: dateOf(firstDayOfMonth(month)),
+          lte: dateOf(lastDayOfMonth(month)),
+        },
+      },
+      select: { reportDate: true, status: true },
+    });
+    const byDate = new Map<string, ReportStatus>();
+    for (const row of rows) {
+      byDate.set(iso(row.reportDate), row.status);
+    }
+    const days: MonthlySummaryDay[] = [];
+    for (let d = 1; d <= dim; d++) {
+      const date = `${month}-${String(d).padStart(2, '0')}`;
+      let status: MonthlySummaryDayStatus;
+      if (date > today) {
+        status = 'UPCOMING';
+      } else {
+        status = byDate.get(date) ?? 'NONE';
+      }
+      days.push({ date, status });
+    }
+    return days;
+  }
+
   private async liveSummaries(
     tx: Tx,
     plantIds: readonly string[],
@@ -502,11 +543,13 @@ export class MonthlyMisService {
     return this.asActor(access, async (tx) => {
       await this.plantExists(tx, plantId);
       const s = (await this.liveSummaries(tx, [plantId], month)).get(plantId);
+      const days = await this.monthDayStrip(tx, plantId, month);
       return {
         items: s?.items ?? summaryOf([]),
         approvedDays: s?.approvedDays ?? 0,
         daysInMonth: daysInMonth(month),
         frozen: false,
+        days,
       };
     });
   }
@@ -528,6 +571,7 @@ export class MonthlyMisService {
     assertPlant(access, r.plantId, NEED.view);
     const month = monthKey(r.month);
     const s = this.summaryFor(r, await this.liveSummaries(tx, [r.plantId], month));
+    const days = await this.monthDayStrip(tx, r.plantId, month);
     const names = await this.names(tx, [
       r.enteredById,
       r.lastModifiedById,
@@ -550,6 +594,7 @@ export class MonthlyMisService {
         approvedDays: s.approvedDays,
         daysInMonth: daysInMonth(month),
         frozen: s.frozen,
+        days,
       },
       values: valuesFromRecord(r),
       trainingTotal: r.trainingTotal,

@@ -22,6 +22,7 @@ import {
   approvalQueueQuerySchema,
   approveSchema,
   dailyMisExportSchema,
+  dailyMisPriorQuerySchema,
   dailyMisQuerySchema,
   dailyMisSaveSchema,
   reopenSchema,
@@ -37,6 +38,7 @@ import { DailyMisExport } from './daily-mis.export';
 import { DailyMisService } from './daily-mis.service';
 
 class QueryDto extends createZodDto(dailyMisQuerySchema) {}
+class PriorDto extends createZodDto(dailyMisPriorQuerySchema) {}
 class ExportDto extends createZodDto(dailyMisExportSchema) {}
 class QueueDto extends createZodDto(approvalQueueQuerySchema) {}
 class SaveDto extends createZodDto(dailyMisSaveSchema) {}
@@ -81,6 +83,15 @@ export class DailyMisController {
   ): Promise<void> {
     const { format, ...filter } = q;
     sendFile(res, await this.exports.table(access, filter, format, requestContext(req)));
+  }
+
+  @RequireModule('DAILY_MIS', 'VIEW')
+  @Get('prior')
+  prior(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: PriorDto,
+  ): Promise<DailyMisDetail | null> {
+    return this.daily.prior(access, q.plantId, q.date);
   }
 
   @RequireModule('DAILY_MIS', 'SUBMIT')
