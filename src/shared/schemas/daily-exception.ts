@@ -93,17 +93,11 @@ export function exceptionSaveSchema(defs: readonly ExceptionLineDef[]) {
           message: DAILY_EXCEPTION_MESSAGES.plantStatusRequired,
         });
       }
+      // Answers are optional. If a check fails, its detail fields must still be filled.
       for (const def of defs) {
         const key = String(def.lineNo);
         const line = v.lines[key];
-        if (!line?.answer) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['lines', key, 'answer'],
-            message: DAILY_EXCEPTION_MESSAGES.answerRequired,
-          });
-          continue;
-        }
+        if (!line?.answer) continue;
         if (line.answer !== failureWhen(def)) continue;
         for (const d of def.details) {
           if (!detailApplies(d, line.details)) continue;
