@@ -23,6 +23,7 @@ import {
   formatDate,
   formatMonthYear,
   istToday,
+  lastThreeMonthsRange,
   monthOf,
   type DailyExceptionBody,
   type DailyExceptionCards,
@@ -166,14 +167,37 @@ export class DailyExceptionsService {
   }
 
   /**
-   * Chosen dates, or today when only one side is set. When the screen is opened with no date,
-   * `datedFilter` points it at the latest day that already has a saved report.
+   * Chosen dates, or the last-3-months window when none are set. Unsolved-only lists may omit
+   * dates (caption still shows the 3-month window).
    */
   range(f: DailyExceptionFilter): { from: string; to: string } {
-    const today = istToday();
-    const to = f.to ?? (f.from && f.from > today ? f.from : today);
-    const from = f.from ?? (to < today ? to : today);
+    const window = lastThreeMonthsRange();
+    if (f.from === undefined && f.to === undefined) return window;
+    const to = f.to ?? (f.from && f.from > window.to ? f.from : window.to);
+    const from = f.from ?? (to < window.to ? to : window.from);
     return { from, to };
+  }
+
+  /** Saved unsolved rows (no calendar fill) — used when listing PENDING / PARTIAL across all time. */
+  private openRowsSql(scope: PlantScope, status: 'PENDING' | 'PARTIAL' | null): Prisma.Sql {
+    const ids = this.ids(scope);
+    return Prisma.sql`
+      SELECT p.id AS plant_id, p.name::text AS plant_name, p.code::text AS plant_code,
+             e.report_date::date AS day, e.id, e.status::text AS status, e.problem_highlight,
+             e.entered_by_id, e.updated_at, NULL::text AS note
+        FROM daily_exceptions e
+        JOIN plants p ON p.id = e.plant_id AND p.deleted_at IS NULL AND p.status = 'WORKING'
+       WHERE e.status IN ('PENDING', 'PARTIAL')
+         AND (${status}::text IS NULL OR e.status = ${status}::text)
+         AND (${ids}::uuid[] IS NULL OR p.id = ANY(${ids}::uuid[]))`;
+  }
+
+  private isOpenOnly(f: DailyExceptionFilter): boolean {
+    return (
+      f.from === undefined &&
+      f.to === undefined &&
+      (f.status === 'PENDING' || f.status === 'PARTIAL')
+    );
   }
 
   private ids(scope: PlantScope): string[] | null {
@@ -231,9 +255,10 @@ export class DailyExceptionsService {
     limit: number,
     offset: number,
   ): Promise<{ rows: DailyExceptionListRow[]; total: number; cards: DailyExceptionCards }> {
-    const { from, to } = this.range(f);
-    const base = this.rowsSql(scope, from, to);
     const status = f.status ?? null;
+    const base = this.isOpenOnly(f)
+      ? this.openRowsSql(scope, status === 'PENDING' || status === 'PARTIAL' ? status : null)
+      : this.rowsSql(scope, this.range(f).from, this.range(f).to);
     const term = f.q?.trim() ? f.q.trim().toLowerCase() : null;
     const counts = await tx.$queryRaw<{ status: ExceptionRowStatus; n: number }[]>`
       SELECT status, count(*)::int AS n FROM (${base}) r GROUP BY status`;
@@ -340,27 +365,19 @@ export class DailyExceptionsService {
   }
 
   /**
-   * No date chosen: open on the latest saved report (not a blank today). An explicit from or to
-   * is left alone, including a search for today.
+   * No date chosen:
+   * - Unsolved (PENDING / PARTIAL): leave open so list can return every open row.
+   * - Otherwise: last 3 months (never a single latest day / blank today).
    */
   private async datedFilter(
-    tx: Tx,
-    scope: PlantScope,
+    _tx: Tx,
+    _scope: PlantScope,
     f: DailyExceptionFilter,
   ): Promise<DailyExceptionFilter> {
     if (f.from !== undefined || f.to !== undefined) return f;
-    const ids = this.ids(scope);
-    const today = istToday();
-    const rows = await tx.$queryRaw<{ day: Date | null }[]>`
-      SELECT max(e.report_date) AS day
-        FROM daily_exceptions e
-        JOIN plants p ON p.id = e.plant_id AND p.deleted_at IS NULL
-       WHERE e.report_date <= ${today}::date
-         AND (${ids}::uuid[] IS NULL OR e.plant_id = ANY(${ids}::uuid[]))`;
-    const day = rows[0]?.day;
-    if (!day) return f;
-    const saved = iso(day);
-    return { ...f, from: saved, to: saved };
+    if (f.status === 'PENDING' || f.status === 'PARTIAL') return f;
+    const window = lastThreeMonthsRange();
+    return { ...f, from: window.from, to: window.to };
   }
 
   async list(access: ResolvedAccess, q: DailyExceptionQuery): Promise<DailyExceptionPage> {

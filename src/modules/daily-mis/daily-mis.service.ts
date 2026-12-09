@@ -27,6 +27,7 @@ import {
   fromScaled,
   hoursBetween,
   istToday,
+  lastThreeMonthsRange,
   waitingDays,
   toScaled,
   type ApprovalQueueItem,
@@ -193,13 +194,12 @@ export class DailyMisService {
 
   /**
    * Bounds for the Not-started count and the period caption. Chosen dates win;
-   * when the screen opens with no date, both ends are today so the caption and
-   * not-initiated card stay on the recent day (never an epoch / 1970 window).
+   * when the screen opens with no date, the last 3 months (never an epoch / 1970 window).
    */
   range(f: DailyMisFilter): { from: string; to: string } {
-    const today = istToday();
-    const to = f.to ?? (f.from && f.from > today ? f.from : today);
-    const from = f.from ?? to;
+    const window = lastThreeMonthsRange();
+    const to = f.to ?? (f.from && f.from > window.to ? f.from : window.to);
+    const from = f.from ?? (f.to ? to : window.from);
     return { from, to };
   }
 
@@ -214,13 +214,11 @@ export class DailyMisService {
     f: DailyMisFilter,
     withStatus: boolean,
   ): Promise<Prisma.DailyMisWhereInput> {
-    const dateRange: Prisma.DateTimeFilter | undefined =
-      f.from || f.to
-        ? {
-            ...(f.from ? { gte: dateOf(f.from) } : {}),
-            ...(f.to ? { lte: dateOf(f.to) } : {}),
-          }
-        : undefined;
+    const { from, to } = this.range(f);
+    const dateRange: Prisma.DateTimeFilter = {
+      gte: dateOf(from),
+      lte: dateOf(to),
+    };
     const filters = withStatus ? f.filters : f.filters.filter((x) => x.field !== 'status');
     const and = gridWhere(
       filters,

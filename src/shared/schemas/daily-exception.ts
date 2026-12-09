@@ -20,6 +20,7 @@ import {
   selectValue,
   textValue,
 } from './field-values';
+import { lastThreeMonthsRange } from './insights';
 
 export const DAILY_EXCEPTION_MESSAGES = {
   plantStatusRequired: 'Choose the plant status.',
@@ -165,14 +166,19 @@ const exceptionFilterShape = z.object({
 export type DailyExceptionFilter = z.infer<typeof exceptionFilterShape>;
 
 function checkRange(
-  v: { from?: string | undefined; to?: string | undefined },
+  v: { from?: string | undefined; to?: string | undefined; status?: string | undefined },
   ctx: z.RefinementCtx,
 ): void {
   if (!v.from || !v.to) return;
   if (v.to < v.from) {
     ctx.addIssue({ code: 'custom', path: ['to'], message: DAILY_MIS_MESSAGES.rangeOrder });
-  } else if ((Date.parse(v.to) - Date.parse(v.from)) / 86_400_000 > 366) {
-    ctx.addIssue({ code: 'custom', path: ['to'], message: DAILY_MIS_MESSAGES.rangeTooLong });
+    return;
+  }
+  // Unsolved rows may be listed across all history; other statuses stay in the 3-month window.
+  if (v.status === 'PENDING' || v.status === 'PARTIAL') return;
+  const window = lastThreeMonthsRange();
+  if (v.from < window.from || v.to > window.to) {
+    ctx.addIssue({ code: 'custom', path: ['from'], message: DAILY_MIS_MESSAGES.rangeTooLong });
   }
 }
 

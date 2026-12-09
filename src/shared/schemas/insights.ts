@@ -9,6 +9,7 @@ import {
   isFutureIstMonth,
   isIsoDate,
   isIsoMonth,
+  istToday,
   lastDayOfMonth,
   monthOf,
   type IsoDate,
@@ -240,6 +241,24 @@ export function addMonths(month: IsoMonth, n: number): IsoMonth {
 /** The `count` months ending with `month`, oldest first (Graphs trend window, D-125). */
 export function monthsEnding(month: IsoMonth, count: number): IsoMonth[] {
   return Array.from({ length: count }, (_, i) => addMonths(month, i - count + 1));
+}
+
+/**
+ * List windows for Daily / Monthly MIS and closed exceptions: current month plus the two
+ * before it (first day of that month → today, India).
+ */
+export const LIST_WINDOW_MONTHS = 3;
+
+export function lastThreeMonthsRange(today: IsoDate = istToday()): { from: IsoDate; to: IsoDate } {
+  return {
+    from: firstDayOfMonth(addMonths(monthOf(today), -(LIST_WINDOW_MONTHS - 1))),
+    to: today,
+  };
+}
+
+/** Earliest month key included in the three-month Monthly MIS window. */
+export function lastThreeMonthsStartMonth(today: IsoDate = istToday()): IsoMonth {
+  return addMonths(monthOf(today), -(LIST_WINDOW_MONTHS - 1));
 }
 
 /** Graphs trend charts cover the six months up to the chosen month. */

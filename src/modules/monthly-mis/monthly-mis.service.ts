@@ -19,6 +19,7 @@ import {
   formatMonthYear,
   hoursBetween,
   istCurrentMonth,
+  lastThreeMonthsStartMonth,
   waitingDays,
   lastDayOfMonth,
   sumDecimals,
@@ -180,9 +181,12 @@ export class MonthlyMisService {
     f: MonthlyMisFilter,
     withStatus: boolean,
   ): Prisma.MonthlyMisWhereInput {
+    const monthWindow = f.month
+      ? { month: monthDate(f.month) }
+      : { month: { gte: monthDate(lastThreeMonthsStartMonth()) } };
     return {
       ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
-      ...(f.month ? { month: monthDate(f.month) } : {}),
+      ...monthWindow,
       plant: { deletedAt: null },
       ...(withStatus && f.status ? { status: f.status } : {}),
     };

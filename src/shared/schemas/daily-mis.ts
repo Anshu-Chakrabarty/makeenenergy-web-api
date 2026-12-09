@@ -10,6 +10,7 @@ import { isIsoDate } from '../ist';
 import { computeDailyMisDerived, type DailyMisDerived } from '../rules/daily-mis';
 import { FIELD_MESSAGES, pastIsoDate, valueSchemaFor } from './field-values';
 import { gridQueryShape, type GridFieldMap } from './grid';
+import { lastThreeMonthsRange } from './insights';
 
 /** Exact texts for the Daily MIS screens and the approval queue. */
 export const DAILY_MIS_MESSAGES = {
@@ -26,7 +27,7 @@ export const DAILY_MIS_MESSAGES = {
   plantDateFixed: 'Plant and date cannot change after the report is submitted.',
   notFound: 'Daily MIS not found.',
   rangeOrder: 'The “to” date must be on or after the “from” date.',
-  rangeTooLong: 'Choose at most 366 days.',
+  rangeTooLong: 'Choose dates within the last 3 months only.',
 } as const;
 
 /** Fields the person types (1–60 minus plant, date and the system-shown / computed ones). */
@@ -116,8 +117,11 @@ function checkRange(
   if (!v.from || !v.to) return;
   if (v.to < v.from) {
     ctx.addIssue({ code: 'custom', path: ['to'], message: DAILY_MIS_MESSAGES.rangeOrder });
-  } else if ((Date.parse(v.to) - Date.parse(v.from)) / 86_400_000 > 366) {
-    ctx.addIssue({ code: 'custom', path: ['to'], message: DAILY_MIS_MESSAGES.rangeTooLong });
+    return;
+  }
+  const window = lastThreeMonthsRange();
+  if (v.from < window.from || v.to > window.to) {
+    ctx.addIssue({ code: 'custom', path: ['from'], message: DAILY_MIS_MESSAGES.rangeTooLong });
   }
 }
 
