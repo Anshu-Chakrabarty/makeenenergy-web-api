@@ -68,8 +68,72 @@ function conflict(message: string): AppError {
   return new AppError(HttpStatus.CONFLICT, ErrorCode.CONFLICT, message);
 }
 
+const ROLE_PRIORITY_ORDER = [
+  'Admin',
+  'Senior Management',
+  'Management',
+  'Plant Manager',
+  'Supervisor',
+  'Accounts Officer',
+  'Safety Officer',
+  'Maintenance Officer',
+  'Operation Officer',
+  'Sr. Operations and Maintenance Officer',
+  'QHSE Head',
+] as const;
+
+function roleSortKey(row: PersonRow): { rank: number; name: string } {
+  const names = new Set(row.plants.map((p) => p.role.name));
+  if (row.role) names.add(row.role.name);
+  if (names.size === 0) return { rank: ROLE_PRIORITY_ORDER.length + 1, name: '' };
+
+  let bestRank = Number.POSITIVE_INFINITY;
+  let bestName = '';
+  for (const name of names) {
+    const idx = ROLE_PRIORITY_ORDER.findIndex((r) => r.toLowerCase() === name.toLowerCase());
+    const rank = idx === -1 ? ROLE_PRIORITY_ORDER.length : idx;
+    if (rank < bestRank || (rank === bestRank && name.localeCompare(bestName) < 0)) {
+      bestRank = rank;
+      bestName = name;
+    }
+  }
+  return { rank: bestRank, name: bestName.toLowerCase() };
+}
+
+function compareRolePriority(a: PersonRow, b: PersonRow, sign: 1 | -1): number {
+  const ka = roleSortKey(a);
+  const kb = roleSortKey(b);
+  if (ka.rank !== kb.rank) return (ka.rank - kb.rank) * sign;
+  if (ka.name !== kb.name) return ka.name.localeCompare(kb.name) * sign;
+  return a.name.localeCompare(b.name);
+}
+
+function sortByRolePriority(rows: PersonRow[], dir: 'asc' | 'desc'): PersonRow[] {
+  const sign = dir === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => compareRolePriority(a, b, sign));
+}
+
+function sortByStatusAndRolePriority(
+  rows: PersonRow[],
+  statusDir: 'asc' | 'desc',
+): PersonRow[] {
+  const sign = statusDir === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const sa = a.loginStatus === 'ACTIVE' ? 0 : 1;
+    const sb = b.loginStatus === 'ACTIVE' ? 0 : 1;
+    if (sa !== sb) return (sa - sb) * sign;
+    return compareRolePriority(a, b, 1);
+  });
+}
+
 function orderOf(query: PeopleQuery): Prisma.UserOrderByWithRelationInput[] {
   const dir = query.dir;
+  if (!query.sort) {
+    return [{ loginStatus: 'asc' }, { name: 'asc' }, { id: 'asc' }];
+  }
+  if (query.sort === 'loginStatus') {
+    return [{ loginStatus: dir }, { name: 'asc' }, { id: 'asc' }];
+  }
   const first: Prisma.UserOrderByWithRelationInput =
     query.sort === 'lastLoginAt'
       ? { lastLoginAt: { sort: dir, nulls: 'last' } }
@@ -77,7 +141,9 @@ function orderOf(query: PeopleQuery): Prisma.UserOrderByWithRelationInput[] {
         ? { employeeCode: dir }
         : query.sort === 'designation'
           ? { designation: dir }
-          : { name: dir };
+          : query.sort === 'email'
+            ? { email: dir }
+            : { name: dir };
   return [first, { id: 'asc' }];
 }
 
@@ -174,14 +240,34 @@ export class PeopleService {
     };
     return this.asActor(access, async (tx) => {
       // One connection per transaction: run the queries one after another.
-      const records = await tx.user.findMany({
-        where,
-        select: personSelect,
-        orderBy: orderOf(query),
-        skip: (query.page - 1) * query.pageSize,
-        take: query.pageSize,
-      });
       const total = await tx.user.count({ where });
+      let rows: PersonRow[];
+      if (!query.sort || query.sort === 'role' || query.sort === 'loginStatus') {
+        const records = await tx.user.findMany({
+          where,
+          select: personSelect,
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        });
+        const mapped = await this.toRows(tx, records);
+        const allRows =
+          query.sort === 'role'
+            ? sortByRolePriority(mapped, query.dir)
+            : sortByStatusAndRolePriority(
+                mapped,
+                query.sort === 'loginStatus' ? query.dir : 'asc',
+              );
+        const start = (query.page - 1) * query.pageSize;
+        rows = allRows.slice(start, start + query.pageSize);
+      } else {
+        const records = await tx.user.findMany({
+          where,
+          select: personSelect,
+          orderBy: orderOf(query),
+          skip: (query.page - 1) * query.pageSize,
+          take: query.pageSize,
+        });
+        rows = await this.toRows(tx, records);
+      }
       const byWorking = await tx.user.groupBy({
         by: ['workingStatus'],
         where: base,
@@ -197,7 +283,7 @@ export class PeopleService {
       const login = (s: string): number =>
         byLogin.find((r) => r.loginStatus === s)?._count._all ?? 0;
       return {
-        rows: await this.toRows(tx, records),
+        rows,
         total,
         page: query.page,
         pageSize: query.pageSize,
@@ -219,7 +305,7 @@ export class PeopleService {
       const records = await tx.user.findMany({
         where,
         select: personSelect,
-        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        orderBy: [{ loginStatus: 'asc' }, { name: 'asc' }, { id: 'asc' }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
       });

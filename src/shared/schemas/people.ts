@@ -59,7 +59,9 @@ export const peopleQuerySchema = z.object({
   loginStatus: z.enum(LOGIN_STATUSES).optional(),
   workingStatus: z.enum(WORKING_STATUSES).optional(),
   q: optionalSearch,
-  sort: z.enum(['name', 'employeeCode', 'designation', 'lastLoginAt']).default('name'),
+  sort: z
+    .enum(['name', 'email', 'role', 'loginStatus', 'employeeCode', 'designation', 'lastLoginAt'])
+    .optional(),
   dir: z.enum(['asc', 'desc']).default('asc'),
   page,
   pageSize,
