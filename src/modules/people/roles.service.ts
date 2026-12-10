@@ -284,17 +284,28 @@ export class RolesService {
     );
   }
 
-  /** Create new role (DSG-3): name, access copied from an existing role, designations mapped. */
+  /** Create a role with copied or empty access and optional designation mappings. */
   async create(
     access: ResolvedAccess,
     input: CreateRoleInput,
     ctx: RequestContext,
   ): Promise<RoleDetail> {
-    const source = await this.get(input.copyFromRoleId).catch((e: unknown) => {
-      if (e instanceof AppError && e.status === HttpStatus.NOT_FOUND)
-        throw unprocessable('copyFromRoleId', PEOPLE_MESSAGES.copyFromRequired);
-      throw e;
-    });
+    const source = input.copyFromRoleId
+      ? await this.get(input.copyFromRoleId).catch((e: unknown) => {
+          if (e instanceof AppError && e.status === HttpStatus.NOT_FOUND)
+            throw unprocessable('copyFromRoleId', PEOPLE_MESSAGES.copyFromRequired);
+          throw e;
+        })
+      : null;
+    const modules =
+      source?.modules ??
+      (Object.fromEntries(MODULES.map((module) => [module, 'HIDDEN'])) as Record<
+        Module,
+        ModuleSetting
+      >);
+    const actions =
+      source?.actions ??
+      (Object.fromEntries(ACTIONS.map((action) => [action, false])) as Record<Action, boolean>);
     const id = await this.prisma.$transaction(async (tx) => {
       const designations = [
         ...new Set(
@@ -308,7 +319,7 @@ export class RolesService {
             name: input.name,
             isStandard: false,
             isAdmin: false,
-            copiedFromId: source.id,
+            copiedFromId: source?.id ?? null,
             updatedById: access.userId,
           },
           select: { id: true },
@@ -319,7 +330,7 @@ export class RolesService {
         throw e;
       }
       // Copying Admin copies its full matrix, never the Admin flag itself.
-      await this.writeAccess(tx, role.id, source.modules, source.actions);
+      await this.writeAccess(tx, role.id, modules, actions);
       if (designations.length > 0) {
         await tx.designationRoleMap.createMany({
           data: designations.map((designation) => ({ designation, roleId: role.id })),
@@ -335,7 +346,7 @@ export class RolesService {
           actorId: access.userId,
           after: {
             name: input.name,
-            copiedFrom: source.name,
+            copiedFrom: source?.name ?? null,
             designations,
             baseRolesChanged: changed,
           },
