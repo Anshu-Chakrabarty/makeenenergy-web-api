@@ -68,6 +68,7 @@ export const PEOPLE_GRID_FIELDS = {
   aadhaar: { kind: 'text', label: 'Aadhaar no', sortable: false },
   loginStatus: { kind: 'enum', options: LOGIN_STATUSES, label: 'Login' },
   workingStatus: { kind: 'enum', options: WORKING_STATUSES, label: 'Working / Resigned' },
+  lastLoginAt: { kind: 'date', instant: true, label: 'Last Logged In (IST)' },
 } as const satisfies GridFieldMap;
 export type PeopleGridField = keyof typeof PEOPLE_GRID_FIELDS;
 

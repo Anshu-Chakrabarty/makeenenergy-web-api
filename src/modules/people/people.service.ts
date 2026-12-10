@@ -72,7 +72,9 @@ function conflict(message: string): AppError {
   return new AppError(HttpStatus.CONFLICT, ErrorCode.CONFLICT, message);
 }
 
+/** Active above Inactive by default; name / id are tie-breakers. */
 const DEFAULT_ORDER: readonly Prisma.UserOrderByWithRelationInput[] = [
+  { loginStatus: 'asc' },
   { name: 'asc' },
   { id: 'asc' },
 ];
@@ -84,7 +86,66 @@ const GRID_COLUMNS: GridColumnMap = {
   email: { path: ['email'] },
   loginStatus: { path: ['loginStatus'] },
   workingStatus: { path: ['workingStatus'] },
+  lastLoginAt: { path: ['lastLoginAt'], nullable: true },
 };
+
+const ROLE_PRIORITY_ORDER = [
+  'Admin',
+  'Senior Management',
+  'Management',
+  'Plant Manager',
+  'Supervisor',
+  'Accounts Officer',
+  'Safety Officer',
+  'Maintenance Officer',
+  'Operation Officer',
+  'Sr. Operations and Maintenance Officer',
+  'QHSE Head',
+] as const;
+
+function roleSortKey(row: PersonRow): { rank: number; name: string } {
+  const names = new Set(row.plants.map((p) => p.role.name));
+  if (row.role) names.add(row.role.name);
+  if (names.size === 0) return { rank: ROLE_PRIORITY_ORDER.length + 1, name: '' };
+
+  let bestRank = Number.POSITIVE_INFINITY;
+  let bestName = '';
+  for (const name of names) {
+    const idx = ROLE_PRIORITY_ORDER.findIndex((r) => r.toLowerCase() === name.toLowerCase());
+    const rank = idx === -1 ? ROLE_PRIORITY_ORDER.length : idx;
+    if (rank < bestRank || (rank === bestRank && name.localeCompare(bestName) < 0)) {
+      bestRank = rank;
+      bestName = name;
+    }
+  }
+  return { rank: bestRank, name: bestName.toLowerCase() };
+}
+
+function compareRolePriority(a: PersonRow, b: PersonRow, sign: 1 | -1): number {
+  const ka = roleSortKey(a);
+  const kb = roleSortKey(b);
+  if (ka.rank !== kb.rank) return (ka.rank - kb.rank) * sign;
+  if (ka.name !== kb.name) return ka.name.localeCompare(kb.name) * sign;
+  return a.name.localeCompare(b.name);
+}
+
+function sortByRolePriority(rows: PersonRow[], dir: 'asc' | 'desc'): PersonRow[] {
+  const sign = dir === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => compareRolePriority(a, b, sign));
+}
+
+function sortByStatusAndRolePriority(
+  rows: PersonRow[],
+  statusDir: 'asc' | 'desc',
+): PersonRow[] {
+  const sign = statusDir === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const sa = a.loginStatus === 'ACTIVE' ? 0 : 1;
+    const sb = b.loginStatus === 'ACTIVE' ? 0 : 1;
+    if (sa !== sb) return (sa - sb) * sign;
+    return compareRolePriority(a, b, 1);
+  });
+}
 
 function searchWhere(q: string | undefined): Prisma.UserWhereInput {
   if (q === undefined) return {};
@@ -156,8 +217,9 @@ function matchesDerivedFilter(row: PersonRow, f: GridFilter): boolean {
 }
 
 function sortDerivedRows(rows: PersonRow[], sort: GridSort): PersonRow[] {
-  const val = (r: PersonRow): string =>
-    sort.field === 'plant' ? plantNamesOf(r) : sort.field === 'role' ? roleNamesOf(r) : '';
+  if (sort.field === 'role') return sortByRolePriority(rows, sort.dir);
+  if (sort.field === 'loginStatus') return sortByStatusAndRolePriority(rows, sort.dir);
+  const val = (r: PersonRow): string => (sort.field === 'plant' ? plantNamesOf(r) : '');
   return [...rows].sort((a, b) => {
     const va = val(a);
     const vb = val(b);
@@ -238,7 +300,12 @@ export class PeopleService {
       (f) => f.field === 'loginStatus' || f.field === 'workingStatus',
     );
     const derivedFilters = baseFilters.filter((f) => !Object.hasOwn(GRID_COLUMNS, f.field));
-    const orderBy = gridOrderBy(query.sort, GRID_COLUMNS, DEFAULT_ORDER);
+    // Role / loginStatus need in-memory priority sorting (not a plain Prisma column order).
+    const needsPrioritySort =
+      query.sort?.field === 'role' || query.sort?.field === 'loginStatus';
+    const orderBy = needsPrioritySort
+      ? null
+      : gridOrderBy(query.sort, GRID_COLUMNS, DEFAULT_ORDER);
 
     // Cards use the Search and non-status column filters (clicking a card sets its dimension).
     const base: Prisma.UserWhereInput = {

@@ -379,9 +379,9 @@ export class ReviewService {
     const scope = plantFilter(access, q.plantId, REVIEW_NEED.view);
     const kind = q.month ? 'MONTH' : 'DAY';
     const today = istToday();
-    const from = q.month ? firstDayOfMonth(q.month) : (q.date ?? this.defaultDate());
-    const monthEnd = q.month ? lastDayOfMonth(q.month) : from;
-    const to = monthEnd < today ? monthEnd : today;
+    const from = q.month ? firstDayOfMonth(q.month) : (q.from ?? q.date ?? this.defaultDate());
+    const rawEnd = q.month ? lastDayOfMonth(q.month) : (q.to ?? (q.from && !q.to ? today : from));
+    const to = rawEnd < today ? rawEnd : today;
     return this.asActor(access, async (tx) => {
       const lineCount = await tx.exceptionFormField.count({
         where: { kind: 'yes_no', form: { code: 'DAILY', active: true } },
@@ -400,11 +400,22 @@ export class ReviewService {
       let filed: number;
       if (kind === 'DAY') {
         const daily = await tx.dailyMis.findMany({
-          where: { plantId: { in: ids }, reportDate: dayOf(from), status: { not: 'DRAFT' } },
+          where: {
+            plantId: { in: ids },
+            reportDate: from === to ? dayOf(from) : range,
+            status: { not: 'DRAFT' },
+          },
           select: dailySelect,
+          orderBy: [{ reportDate: 'desc' }],
         });
-        const dailyOf = new Map(daily.map((d) => [d.plantId, d]));
-        const exOf = new Map(exceptions.map((e) => [e.plantId, e]));
+        const dailyOf = new Map<string, (typeof daily)[number]>();
+        for (const d of daily) {
+          if (!dailyOf.has(d.plantId)) dailyOf.set(d.plantId, d);
+        }
+        const exOf = new Map<string, (typeof exceptions)[number]>();
+        for (const e of exceptions) {
+          if (!exOf.has(e.plantId)) exOf.set(e.plantId, e);
+        }
         rows = plants.map((p) => {
           const d = dailyOf.get(p.id);
           return {
@@ -416,7 +427,7 @@ export class ReviewService {
             monthly: null,
           };
         });
-        filed = daily.length;
+        filed = rows.filter((r) => r.status !== null).length;
       } else {
         const month = q.month ?? monthOf(from);
         rows = await this.monthRows(tx, plants, month, from, to, exceptions, lapseOf, lineCount);
@@ -443,7 +454,8 @@ export class ReviewService {
         else if (s === 'EXPIRED') licencesExpired += 1;
       }
 
-      const summaryFrom = firstDayOfMonth(monthOf(to));
+      const summaryFrom =
+        kind === 'DAY' && (q.from || q.to) ? from : firstDayOfMonth(monthOf(to));
       const approved = await tx.dailyMis.findMany({
         where: {
           plantId: { in: ids },
