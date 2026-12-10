@@ -176,4 +176,13 @@ describe('monthlyMisQuerySchema', () => {
     expect(monthlyMisQuerySchema.parse({})).toMatchObject({ page: 1, pageSize: 50 });
     expect(monthlyMisQuerySchema.safeParse({ month: 'Sep 2026' }).success).toBe(false);
   });
+
+  it('parses comma-separated plantIds and rejects invalid UUIDs', () => {
+    const p2 = '0190a000-0000-7000-8000-000000000002';
+    expect(monthlyMisQuerySchema.parse({ plantIds: `${PLANT},${p2}` }).plantIds).toEqual([
+      PLANT,
+      p2,
+    ]);
+    expect(monthlyMisQuerySchema.safeParse({ plantIds: `${PLANT},bad` }).success).toBe(false);
+  });
 });

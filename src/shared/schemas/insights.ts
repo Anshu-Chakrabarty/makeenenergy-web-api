@@ -268,6 +268,23 @@ export function lastThreeMonthsRange(today: IsoDate = istToday()): { from: IsoDa
   };
 }
 
+/**
+ * Rolling 3-month window ending today (India): exact date 3 months ago (clamped to the
+ * target month's last day) → today.
+ */
+export function lastExactThreeMonthsRange(today: IsoDate = istToday()): {
+  from: IsoDate;
+  to: IsoDate;
+} {
+  const targetMonth = addMonths(monthOf(today), -LIST_WINDOW_MONTHS);
+  const maxDay = Number(lastDayOfMonth(targetMonth).slice(8, 10));
+  const day = Math.min(Number(today.slice(8, 10)), maxDay);
+  return {
+    from: `${targetMonth}-${String(day).padStart(2, '0')}`,
+    to: today,
+  };
+}
+
 /** Earliest month key included in the three-month Monthly MIS window. */
 export function lastThreeMonthsStartMonth(today: IsoDate = istToday()): IsoMonth {
   return addMonths(monthOf(today), -(LIST_WINDOW_MONTHS - 1));

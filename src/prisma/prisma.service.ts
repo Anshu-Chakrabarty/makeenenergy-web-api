@@ -20,7 +20,11 @@ export type Tx = Prisma.TransactionClient;
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor(@Inject(DB_POOL) pool: pg.Pool) {
-    super({ adapter: new PrismaPg(pool) });
+    super({
+      adapter: new PrismaPg(pool),
+      // Hosted/remote Postgres over SSL can take longer than Prisma's 2s/5s defaults.
+      transactionOptions: { maxWait: 10_000, timeout: 30_000 },
+    });
   }
 
   async runAs<T>(actor: DbActor, fn: (tx: Tx) => Promise<T>): Promise<T> {
