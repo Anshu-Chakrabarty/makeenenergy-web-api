@@ -23,6 +23,7 @@ import { AuthStateService } from '../auth/auth-state.service';
 import { SessionService } from '../auth/session.service';
 import { designationRoles, nextBaseRole } from './base-role';
 import type { SourceRow } from './keka-file';
+import { RolesService } from './roles.service';
 import type {
   ImportSource,
   ImportRowResult,
@@ -85,6 +86,7 @@ export class KekaImportService {
     private readonly audit: AuditLogService,
     private readonly sessions: SessionService,
     private readonly authState: AuthStateService,
+    private readonly roles: RolesService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -177,6 +179,10 @@ export class KekaImportService {
 
     await Promise.all(touched.map((id) => this.authState.invalidateUser(id)));
     await Promise.all(families.map((f) => this.authState.markFamilyRevoked(f)));
+    // New KEKA titles often match a portal role by name; link them so people can sign in.
+    if (!opts.dryRun) {
+      await this.roles.autoMapMatching(access, ctx);
+    }
     return {
       batchId,
       source: opts.source,

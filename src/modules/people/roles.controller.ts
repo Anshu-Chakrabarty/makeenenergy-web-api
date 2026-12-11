@@ -92,6 +92,17 @@ export class DesignationsController {
     return this.roles.designations();
   }
 
+  /** Map unmapped KEKA titles that match a portal role (or known alias). */
+  @AdminOnly()
+  @Post('auto-map')
+  @HttpCode(HttpStatus.OK)
+  autoMap(
+    @CurrentAccess() access: ResolvedAccess,
+    @Req() req: Request,
+  ): Promise<{ mapped: number; designations: { designation: string; roles: string[] }[] }> {
+    return this.roles.autoMapMatching(access, requestContext(req));
+  }
+
   @AdminOnly()
   @Put()
   map(
