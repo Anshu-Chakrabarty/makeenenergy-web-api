@@ -12,6 +12,7 @@ import {
   returnSchema,
 } from './daily-mis';
 import { FIELD_MESSAGES } from './field-values';
+import { lastExactThreeMonthsRange } from './insights';
 
 const PLANT = '0190a000-0000-7000-8000-000000000001';
 
@@ -161,16 +162,29 @@ describe('other Daily MIS schemas', () => {
     expect(returnSchema.safeParse({ version: 1, reason: 'Recheck stock' }).success).toBe(true);
   });
 
-  it('date range: to ≥ from, at most 366 days', () => {
-    expect(dailyMisQuerySchema.safeParse({ from: '2026-10-16', to: '2026-10-01' }).success).toBe(
-      false,
-    );
-    expect(dailyMisQuerySchema.safeParse({ from: '2025-01-01', to: '2026-10-01' }).success).toBe(
-      false,
-    );
-    expect(dailyMisQuerySchema.parse({ from: '2026-10-01', to: '2026-10-16' })).toMatchObject({
+  it('date range: to ≥ from, within the last 3 months', () => {
+    const window = lastExactThreeMonthsRange();
+    expect(dailyMisQuerySchema.safeParse({ from: window.to, to: window.from }).success).toBe(false);
+    expect(
+      dailyMisQuerySchema.safeParse({ from: addDays(window.from, -1), to: window.to }).success,
+    ).toBe(false);
+    expect(dailyMisQuerySchema.safeParse({ from: addDays(window.from, -1) }).success).toBe(false);
+    expect(dailyMisQuerySchema.safeParse({ to: addDays(window.to, 1) }).success).toBe(false);
+    expect(dailyMisQuerySchema.parse({ from: window.from, to: window.to })).toMatchObject({
       page: 1,
     });
+    expect(dailyMisQuerySchema.parse({ from: window.from })).toMatchObject({ page: 1 });
+    expect(dailyMisQuerySchema.parse({ to: window.to })).toMatchObject({ page: 1 });
+  });
+
+  it('parses comma-separated plantIds and rejects invalid UUIDs', () => {
+    const p2 = '0190a000-0000-7000-8000-000000000002';
+    expect(dailyMisQuerySchema.parse({ plantIds: `${PLANT},${p2},${PLANT}` }).plantIds).toEqual([
+      PLANT,
+      p2,
+    ]);
+    expect(dailyMisQuerySchema.parse({ plantIds: '  ' }).plantIds).toBeUndefined();
+    expect(dailyMisQuerySchema.safeParse({ plantIds: 'not-a-uuid' }).success).toBe(false);
   });
 
   it('accuracy 39–42 not adding to 100 is only a warning (D-14)', () => {

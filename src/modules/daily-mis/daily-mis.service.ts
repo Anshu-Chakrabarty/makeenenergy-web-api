@@ -4,7 +4,10 @@ import { forbidden } from '../../common/access/access.guard';
 import {
   assertPlant,
   canOnPlant,
+  formatPlantFilterLabel,
   plantFilter,
+  plantFilterMany,
+  selectedPlantIds,
   type PlantNeed,
   type PlantScope,
 } from '../../common/access/plant-scope';
@@ -27,7 +30,7 @@ import {
   fromScaled,
   hoursBetween,
   istToday,
-  lastThreeMonthsRange,
+  lastExactThreeMonthsRange,
   waitingDays,
   toScaled,
   type ApprovalQueueItem,
@@ -197,7 +200,7 @@ export class DailyMisService {
    * when the screen opens with no date, the last 3 months (never an epoch / 1970 window).
    */
   range(f: DailyMisFilter): { from: string; to: string } {
-    const window = lastThreeMonthsRange();
+    const window = lastExactThreeMonthsRange();
     const to = f.to ?? (f.from && f.from > window.to ? f.from : window.to);
     const from = f.from ?? (f.to ? to : window.from);
     return { from, to };
@@ -382,7 +385,7 @@ export class DailyMisService {
   }
 
   async list(access: ResolvedAccess, q: DailyMisQuery): Promise<DailyMisPage> {
-    const scope = plantFilter(access, q.plantId, NEED.view);
+    const scope = plantFilterMany(access, q.plantId, q.plantIds, NEED.view);
     const { from, to } = this.range(q);
     return this.asActor(access, async (tx) => {
       const where = await this.where(tx, scope, q, true);
@@ -431,7 +434,7 @@ export class DailyMisService {
     to: string;
     plantName: string | null;
   }> {
-    const scope = plantFilter(access, f.plantId, NEED.download);
+    const scope = plantFilterMany(access, f.plantId, f.plantIds, NEED.download);
     const { to } = this.range(f);
     return this.asActor(access, async (tx) => {
       const where = await this.where(tx, scope, f, true);
@@ -449,15 +452,22 @@ export class DailyMisService {
         records.map((r) => r.enteredById),
       );
       const { from } = this.range(f);
-      const plant = f.plantId
-        ? await tx.plant.findUnique({ where: { id: f.plantId }, select: { name: true } })
-        : null;
+      const selectedIds = selectedPlantIds(f.plantId, f.plantIds);
+      const plants =
+        selectedIds.length > 0
+          ? await tx.plant.findMany({
+              where: { id: { in: selectedIds } },
+              orderBy: { name: 'asc' },
+              select: { name: true },
+            })
+          : [];
+      const plantName = formatPlantFilterLabel(plants.map((p) => p.name));
       return {
         rows: records.map((r) => this.toListRow(r, names)),
         totals: await this.totals(tx, where),
         from,
         to,
-        plantName: plant?.name ?? null,
+        plantName,
       };
     });
   }

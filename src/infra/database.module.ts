@@ -18,7 +18,7 @@ export const DB_POOL = Symbol('DB_POOL');
           connectionString: env.DATABASE_URL,
           max: 10,
           idleTimeoutMillis: 30_000,
-          connectionTimeoutMillis: env.READINESS_TIMEOUT_MS,
+          connectionTimeoutMillis: Math.max(env.READINESS_TIMEOUT_MS, 10_000),
           application_name: 'makeen-api',
           options: PG_SESSION_OPTIONS,
         }),

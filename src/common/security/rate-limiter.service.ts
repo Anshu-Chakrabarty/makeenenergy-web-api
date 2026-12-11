@@ -19,8 +19,15 @@ export interface HitResult {
 export class RateLimiter {
   constructor(@Inject(REDIS) private readonly redis: Redis) {}
 
+  private async ensureReady(): Promise<void> {
+    if (this.redis.status === 'wait' || this.redis.status === 'end') {
+      await this.redis.connect();
+    }
+  }
+
   async hit(key: string, limit: number, windowMs: number): Promise<HitResult> {
     try {
+      await this.ensureReady();
       const count = await this.redis.incr(key);
       if (count === 1) await this.redis.pexpire(key, windowMs);
       let ttl = await this.redis.pttl(key);
@@ -37,6 +44,7 @@ export class RateLimiter {
   /** Remaining lock time in ms (0 when not locked). */
   async lockedFor(key: string): Promise<number> {
     try {
+      await this.ensureReady();
       const ttl = await this.redis.pttl(key);
       return ttl > 0 ? ttl : 0;
     } catch {
@@ -46,6 +54,7 @@ export class RateLimiter {
 
   async lock(key: string, ms: number): Promise<void> {
     try {
+      await this.ensureReady();
       await this.redis.set(key, '1', 'PX', ms);
     } catch {
       throw unavailable();
@@ -54,7 +63,9 @@ export class RateLimiter {
 
   async clear(...keys: string[]): Promise<void> {
     try {
-      if (keys.length > 0) await this.redis.del(...keys);
+      if (keys.length === 0) return;
+      await this.ensureReady();
+      await this.redis.del(...keys);
     } catch {
       throw unavailable();
     }

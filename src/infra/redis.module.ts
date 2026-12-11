@@ -1,4 +1,11 @@
-import { Global, Inject, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
+import {
+  Global,
+  Inject,
+  Logger,
+  Module,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { ENV } from '../config/config.module';
 import type { Env } from '../config/env.schema';
@@ -40,8 +47,14 @@ export const REDIS = Symbol('REDIS');
   ],
   exports: [REDIS],
 })
-export class RedisModule implements OnApplicationShutdown {
+export class RedisModule implements OnModuleInit, OnApplicationShutdown {
   constructor(@Inject(REDIS) private readonly redis: Redis) {}
+
+  onModuleInit(): void {
+    if (this.redis.status === 'wait') {
+      void this.redis.connect().catch(() => {});
+    }
+  }
 
   async onApplicationShutdown(): Promise<void> {
     if (this.redis.status === 'ready' || this.redis.status === 'connect') {

@@ -5,7 +5,10 @@ import { compareNullableDecimal, gridNumberMatches } from '../../common/grid/pri
 import {
   assertPlant,
   canOnPlant,
+  formatPlantFilterLabel,
   plantFilter,
+  plantFilterMany,
+  selectedPlantIds,
   type PlantNeed,
   type PlantScope,
 } from '../../common/access/plant-scope';
@@ -480,7 +483,7 @@ export class MonthlyMisService {
   }
 
   async list(access: ResolvedAccess, q: MonthlyMisQuery): Promise<MonthlyMisPage> {
-    const scope = plantFilter(access, q.plantId, NEED.view);
+    const scope = plantFilterMany(access, q.plantId, q.plantIds, NEED.view);
     const month = this.monthOf(q);
     return this.asActor(access, async (tx) => {
       const { rows: all } = await this.filterRows(tx, scope, q);
@@ -522,14 +525,21 @@ export class MonthlyMisService {
     month: string;
     plantName: string | null;
   }> {
-    const scope = plantFilter(access, f.plantId, NEED.download);
+    const scope = plantFilterMany(access, f.plantId, f.plantIds, NEED.download);
     return this.asActor(access, async (tx) => {
       const { rows: all } = await this.filterRows(tx, scope, f);
       const rows = this.narrow(all, f);
-      const plant = f.plantId
-        ? await tx.plant.findUnique({ where: { id: f.plantId }, select: { name: true } })
-        : null;
-      return { rows, totals: totalsOf(rows), month: this.monthOf(f), plantName: plant?.name ?? null };
+      const selectedIds = selectedPlantIds(f.plantId, f.plantIds);
+      const plants =
+        selectedIds.length > 0
+          ? await tx.plant.findMany({
+              where: { id: { in: selectedIds } },
+              orderBy: { name: 'asc' },
+              select: { name: true },
+            })
+          : [];
+      const plantName = formatPlantFilterLabel(plants.map((p) => p.name));
+      return { rows, totals: totalsOf(rows), month: this.monthOf(f), plantName };
     });
   }
 
