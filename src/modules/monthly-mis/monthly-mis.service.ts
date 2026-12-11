@@ -1006,7 +1006,7 @@ export class MonthlyMisService {
       const rows = await tx.monthlyMis.findMany({
         where: {
           status: 'PENDING',
-          month: { gte: dateOf('2024-04-01') },
+          month: { gte: monthDate(lastThreeMonthsStartMonth()) },
           plant: { deletedAt: null },
           ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
         },

@@ -978,10 +978,12 @@ export class DailyMisService {
   /** Approval queue (APPR-Q1): Pending rows the person may approve, newest first. */
   async queue(access: ResolvedAccess, plantId: string | undefined): Promise<ApprovalQueueItem[]> {
     const scope = plantFilter(access, plantId, NEED.approve);
+    const window = lastExactThreeMonthsRange();
     return this.asActor(access, async (tx) => {
       const rows = await tx.dailyMis.findMany({
         where: {
           status: 'PENDING',
+          reportDate: { gte: dateOf(window.from), lte: dateOf(window.to) },
           plant: { deletedAt: null },
           ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
         },
