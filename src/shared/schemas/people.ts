@@ -17,7 +17,7 @@ export const PEOPLE_MESSAGES = {
   plantRoleOutside: 'A plant role was given for a plant that is not selected.',
   roleNameRequired: 'Enter a role name.',
   roleNameTaken: 'A role with this name already exists.',
-  copyFromRequired: 'Choose the role to start access from.',
+  copyFromRequired: 'Choose a role or start empty.',
   designationRequired: 'Enter the KEKA designation.',
   designationUnknown: 'No one in the KEKA data has this designation.',
   adminRoleLocked: 'The Admin role always has full access and cannot be changed.',
@@ -180,7 +180,7 @@ export const createRoleSchema = z.object({
     .min(1, PEOPLE_MESSAGES.roleNameRequired)
     .max(80)
     .transform((v) => v.replace(/\s+/g, ' ')),
-  copyFromRoleId: z.uuid({ error: PEOPLE_MESSAGES.copyFromRequired }),
+  copyFromRoleId: z.uuid({ error: PEOPLE_MESSAGES.copyFromRequired }).nullable(),
   designations: z.array(designationSchema).max(50).default([]),
 });
 export type CreateRoleInput = z.infer<typeof createRoleSchema>;
