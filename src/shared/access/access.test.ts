@@ -66,6 +66,15 @@ describe('go-live defaults (ROLE-D1…D7)', () => {
     expect(DEFAULT_MODULE_SETTINGS.Staff.DAILY_MIS).toBe('SEARCH');
   });
 
+  it('Reports is Hidden except Admin and finance/management read roles', () => {
+    const visible = STANDARD_ROLES.filter((r) => DEFAULT_MODULE_SETTINGS[r].REPORTS !== 'HIDDEN');
+    expect(visible.sort()).toEqual(
+      ['Accounts Officer', 'Admin', 'FM Co-ordinator', 'Management', 'Zonal Manager'].sort(),
+    );
+    expect(DEFAULT_MODULE_SETTINGS.Admin.REPORTS).toBe('APPROVE');
+    expect(DEFAULT_MODULE_SETTINGS['Accounts Officer'].REPORTS).toBe('DOWNLOAD');
+  });
+
   it('action switches: Admin all; Plant Manager Return only; others none', () => {
     for (const a of ACTIONS) expect(defaultActionAllowed('Admin', a)).toBe(true);
     expect(defaultActionAllowed('Plant Manager', 'RETURN')).toBe(true);

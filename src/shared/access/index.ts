@@ -24,6 +24,7 @@ export const MODULES = [
   'REVIEW_CHECK',
   'GRAPHS',
   'PEOPLE',
+  'REPORTS',
   'NOTIFICATION_CONTROL',
 ] as const;
 export type Module = (typeof MODULES)[number];
@@ -40,6 +41,7 @@ export const MODULE_LABELS: Readonly<Record<Module, string>> = {
   REVIEW_CHECK: 'Review Check',
   GRAPHS: 'Graphs',
   PEOPLE: 'People',
+  REPORTS: 'Reports',
   NOTIFICATION_CONTROL: 'Notification control',
 };
 
@@ -115,6 +117,7 @@ function matrix(
   for (const m of MODULES) out[m] = overrides[m] ?? base;
   // Admin-panel modules and Management Review are Hidden unless granted (ROLE-D6 / ROLE-D7).
   out.PEOPLE = overrides.PEOPLE ?? 'HIDDEN';
+  out.REPORTS = overrides.REPORTS ?? 'HIDDEN';
   out.NOTIFICATION_CONTROL = overrides.NOTIFICATION_CONTROL ?? 'HIDDEN';
   out.MANAGEMENT_REVIEW = overrides.MANAGEMENT_REVIEW ?? 'HIDDEN';
   return out;
@@ -127,12 +130,18 @@ const ENTRY = matrix('SEARCH', {
 });
 const SAFETY = matrix('DOWNLOAD', { DAILY_EXCEPTIONS: 'SUBMIT', AUDIT: 'SUBMIT' });
 const SENIOR_READ = matrix('DOWNLOAD', { MANAGEMENT_REVIEW: 'DOWNLOAD' });
+const FINANCE_READ = matrix('DOWNLOAD', { REPORTS: 'DOWNLOAD' });
+const SENIOR_FINANCE = matrix('DOWNLOAD', {
+  MANAGEMENT_REVIEW: 'DOWNLOAD',
+  REPORTS: 'DOWNLOAD',
+});
 
 /** Default module settings at go-live (spec “Defaults loaded at go-live”, ROLE-D1…D7). */
 export const DEFAULT_MODULE_SETTINGS: Readonly<Record<StandardRole, Matrix>> = {
   Admin: matrix('APPROVE', {
     MANAGEMENT_REVIEW: 'APPROVE',
     PEOPLE: 'APPROVE',
+    REPORTS: 'APPROVE',
     NOTIFICATION_CONTROL: 'APPROVE',
   }),
   'Plant Manager': matrix('DOWNLOAD', {
@@ -146,13 +155,13 @@ export const DEFAULT_MODULE_SETTINGS: Readonly<Record<StandardRole, Matrix>> = {
   'Maintenance Officer': ENTRY,
   'Operation Officer': ENTRY,
   'Sr. Operations and Maintenance Officer': ENTRY,
-  'Accounts Officer': matrix('DOWNLOAD'),
+  'Accounts Officer': FINANCE_READ,
   'Asst Manager HSSE': SAFETY,
   'Safety Officer': SAFETY,
   'QHSE Head': SENIOR_READ,
-  'FM Co-ordinator': matrix('DOWNLOAD'),
-  'Zonal Manager': SENIOR_READ,
-  Management: SENIOR_READ,
+  'FM Co-ordinator': FINANCE_READ,
+  'Zonal Manager': SENIOR_FINANCE,
+  Management: SENIOR_FINANCE,
   Staff: matrix('SEARCH'),
 };
 
