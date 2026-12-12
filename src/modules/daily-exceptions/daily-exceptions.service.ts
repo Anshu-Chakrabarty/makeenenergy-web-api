@@ -23,7 +23,7 @@ import {
   formatDate,
   formatMonthYear,
   istToday,
-  lastThreeMonthsRange,
+  lastExactThreeMonthsRange,
   monthOf,
   type DailyExceptionBody,
   type DailyExceptionCards,
@@ -171,7 +171,7 @@ export class DailyExceptionsService {
    * dates (caption still shows the 3-month window).
    */
   range(f: DailyExceptionFilter): { from: string; to: string } {
-    const window = lastThreeMonthsRange();
+    const window = lastExactThreeMonthsRange();
     if (f.from === undefined && f.to === undefined) return window;
     const to = f.to ?? (f.from && f.from > window.to ? f.from : window.to);
     const from = f.from ?? (to < window.to ? to : window.from);
@@ -376,7 +376,7 @@ export class DailyExceptionsService {
   ): Promise<DailyExceptionFilter> {
     if (f.from !== undefined || f.to !== undefined) return f;
     if (f.status === 'PENDING' || f.status === 'PARTIAL') return f;
-    const window = lastThreeMonthsRange();
+    const window = lastExactThreeMonthsRange();
     return { ...f, from: window.from, to: window.to };
   }
 

@@ -20,7 +20,7 @@ import {
   selectValue,
   textValue,
 } from './field-values';
-import { lastThreeMonthsRange } from './insights';
+import { lastExactThreeMonthsRange } from './insights';
 
 export const DAILY_EXCEPTION_MESSAGES = {
   plantStatusRequired: 'Choose the plant status.',
@@ -170,7 +170,7 @@ function checkRange(
   }
   // Unsolved rows may be listed across all history; other statuses stay in the 3-month window.
   if (v.status === 'PENDING' || v.status === 'PARTIAL') return;
-  const window = lastThreeMonthsRange();
+  const window = lastExactThreeMonthsRange();
   if (v.from < window.from || v.to > window.to) {
     ctx.addIssue({ code: 'custom', path: ['from'], message: DAILY_MIS_MESSAGES.rangeTooLong });
   }
