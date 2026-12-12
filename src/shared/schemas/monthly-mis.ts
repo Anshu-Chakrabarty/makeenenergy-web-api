@@ -121,7 +121,7 @@ export const monthlyMisSaveSchema = z
   });
 export type MonthlyMisSaveInput = z.infer<typeof monthlyMisSaveSchema>;
 
-/** Columns the Monthly MIS grid can filter and sort. Status stays on the cards, not in this list. */
+/** Columns the Monthly MIS grid can filter and sort. */
 export const MONTHLY_MIS_GRID_FIELDS = {
   plant: { kind: 'text', label: 'Plant' },
   month: { kind: 'text', label: 'Month & year' },
@@ -131,7 +131,10 @@ export const MONTHLY_MIS_GRID_FIELDS = {
   dieselConsumed: { kind: 'number', scale: 2, label: 'Diesel' },
   totalShifts: { kind: 'number', scale: 0, label: 'Normal shifts' },
   ttLoading: { kind: 'number', scale: 3, label: 'TT loading' },
+  status: { kind: 'enum', options: REPORT_STATUSES, label: 'Status' },
   enteredBy: { kind: 'text', label: 'Entered by' },
+  approvedBy: { kind: 'text', label: 'Approved by' },
+  returnReason: { kind: 'text', label: 'Return reason' },
   updatedAt: { kind: 'date', instant: true, label: 'Last modified' },
 } as const satisfies GridFieldMap;
 export type MonthlyMisGridField = keyof typeof MONTHLY_MIS_GRID_FIELDS;

@@ -95,6 +95,7 @@ const listSelect = {
   accuracyZero: true,
   returnReason: true,
   enteredById: true,
+  approvedById: true,
   updatedAt: true,
   plant: { select: { id: true, name: true, code: true } },
 } as const satisfies Prisma.DailyMisSelect;
@@ -332,6 +333,7 @@ export class DailyMisService {
       status: r.status,
       returnReason: r.returnReason,
       enteredBy: names.get(r.enteredById) ?? '—',
+      approvedBy: r.approvedById ? (names.get(r.approvedById) ?? '—') : null,
       updatedAt: r.updatedAt.toISOString(),
     };
   }
@@ -447,6 +449,7 @@ export class DailyMisService {
         status: 'NOT_INITIATED',
         returnReason: null,
         enteredBy: '—',
+        approvedBy: null,
         updatedAt: null,
       })),
     };
@@ -500,7 +503,7 @@ export class DailyMisService {
       const totals = await this.totals(tx, where);
       const names = await this.names(
         tx,
-        records.map((r) => r.enteredById),
+        records.flatMap((r) => [r.enteredById, r.approvedById]),
       );
       return {
         rows: records.map((r) => this.toListRow(r, names)),
@@ -541,7 +544,7 @@ export class DailyMisService {
       const records = await this.ordered(tx, where, f.sort, 0, undefined);
       const names = await this.names(
         tx,
-        records.map((r) => r.enteredById),
+        records.flatMap((r) => [r.enteredById, r.approvedById]),
       );
       const { from } = this.range(f);
       const selectedIds = selectedPlantIds(f.plantId, f.plantIds);

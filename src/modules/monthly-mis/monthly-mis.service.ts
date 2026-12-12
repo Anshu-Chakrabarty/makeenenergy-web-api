@@ -122,7 +122,9 @@ const listSelect = {
   dieselDg: true,
   dieselFireEngine: true,
   summarySnapshot: true,
+  returnReason: true,
   enteredById: true,
+  approvedById: true,
   updatedAt: true,
   plant: { select: { id: true, name: true, code: true } },
 } as const satisfies Prisma.MonthlyMisSelect;
@@ -368,7 +370,9 @@ export class MonthlyMisService {
       cylinderDespatches: s.items.totalCylinderDespatch,
       ttLoading: s.items.totalTtLoading,
       status: r.status,
+      returnReason: r.returnReason,
       enteredBy: names.get(r.enteredById) ?? '—',
+      approvedBy: r.approvedById ? (names.get(r.approvedById) ?? '—') : null,
       updatedAt: r.updatedAt.toISOString(),
     };
   }
@@ -387,7 +391,7 @@ export class MonthlyMisService {
     const live = await this.liveSummariesForRecords(tx, records);
     const names = await this.names(
       tx,
-      records.map((r) => r.enteredById),
+      records.flatMap((r) => [r.enteredById, r.approvedById]),
     );
     const rows = records.map((r) => this.toListRow(r, this.summaryFor(r, live), names));
     return { rows, totals: totalsOf(rows) };
@@ -448,7 +452,9 @@ export class MonthlyMisService {
       cylinderDespatches: '0.000',
       ttLoading: '0.000',
       status: 'NOT_INITIATED',
+      returnReason: null,
       enteredBy: '—',
+      approvedBy: null,
       updatedAt: null,
     }));
     return { rows, total: rows.length };

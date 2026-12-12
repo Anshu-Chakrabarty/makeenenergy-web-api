@@ -235,6 +235,8 @@ export interface DailyMisListRow {
   /** Set when the row was returned. Null on every other status. */
   returnReason: string | null;
   enteredBy: string;
+  /** Approver name when Approved; otherwise null. */
+  approvedBy: string | null;
   /** Last modified (instant). Null for Not initiated. */
   updatedAt: string | null;
 }
@@ -359,7 +361,9 @@ export interface MonthlyMisListRow {
   /** S9 */
   ttLoading: string;
   status: ReportStatus | 'NOT_INITIATED';
+  returnReason: string | null;
   enteredBy: string;
+  approvedBy: string | null;
   /** Null for Not initiated. */
   updatedAt: string | null;
 }
@@ -393,12 +397,7 @@ export interface MonthlyMisPage extends Page<MonthlyMisListRow> {
 
 /** Per-day status for the Cumulative Daily Summary day strip. */
 export type MonthlySummaryDayStatus =
-  | 'APPROVED'
-  | 'PENDING'
-  | 'DRAFT'
-  | 'RETURNED'
-  | 'NONE'
-  | 'UPCOMING';
+  'APPROVED' | 'PENDING' | 'DRAFT' | 'RETURNED' | 'NONE' | 'UPCOMING';
 
 export interface MonthlySummaryDay {
   /** `yyyy-MM-dd`. */
