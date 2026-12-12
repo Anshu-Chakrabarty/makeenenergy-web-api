@@ -202,11 +202,18 @@ export class MonthlyMisService {
     const monthWindow = f.month
       ? { month: monthDate(f.month) }
       : { month: previousThreeMonthsFilter() };
+    const reportStatus =
+      withStatus && f.status && f.status !== 'NOT_INITIATED' ? f.status : undefined;
+    const pendingStatuses =
+      withStatus && f.pending === true && !f.status
+        ? (['DRAFT', 'PENDING', 'RETURNED'] as ReportStatus[])
+        : undefined;
     return {
       ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
       ...monthWindow,
       plant: { deletedAt: null },
-      ...(withStatus && f.status ? { status: f.status } : {}),
+      ...(reportStatus ? { status: reportStatus } : {}),
+      ...(pendingStatuses ? { status: { in: pendingStatuses } } : {}),
     };
   }
 
@@ -402,6 +409,51 @@ export class MonthlyMisService {
     });
   }
 
+  /** Synthetic Pending Reports rows for plants with no Monthly MIS in the target month. */
+  private async listNotInitiated(
+    tx: Tx,
+    scope: PlantScope,
+    q: MonthlyMisQuery,
+    month: string,
+  ): Promise<{ rows: MonthlyMisListRow[]; total: number }> {
+    if (!scope.all && scope.plantIds.length === 0) return { rows: [], total: 0 };
+    const term = q.q?.trim().toLowerCase();
+    const plants = await tx.plant.findMany({
+      where: {
+        deletedAt: null,
+        ...(scope.all ? {} : { id: { in: scope.plantIds } }),
+        status: 'WORKING',
+        startDate: { lte: dateOf(lastDayOfMonth(month)) },
+        monthlyMis: { none: { month: monthDate(month) } },
+        ...(term
+          ? {
+              OR: [
+                { name: { contains: term, mode: 'insensitive' } },
+                { code: { contains: term, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      select: { id: true, name: true, code: true },
+      orderBy: { name: 'asc' },
+    });
+    const rows: MonthlyMisListRow[] = plants.map((p) => ({
+      id: null,
+      plant: { id: p.id, name: p.name, code: p.code },
+      month,
+      totalProduction: '0.000',
+      totalShifts: 0,
+      electricityUnits: null,
+      dieselConsumed: null,
+      cylinderDespatches: '0.000',
+      ttLoading: '0.000',
+      status: 'NOT_INITIATED',
+      enteredBy: '—',
+      updatedAt: null,
+    }));
+    return { rows, total: rows.length };
+  }
+
   /** Column filters, search and sort on the rows already built for the table. */
   private narrow(rows: MonthlyMisListRow[], f: MonthlyMisFilter): MonthlyMisListRow[] {
     const q = f.q?.trim().toLowerCase();
@@ -443,7 +495,8 @@ export class MonthlyMisService {
   }
 
   /** Calendar day in India, so a date filter matches the day shown on screen. */
-  private istDay(iso: string): string {
+  private istDay(iso: string | null): string {
+    if (!iso) return '';
     const t = new Date(iso).getTime();
     if (Number.isNaN(t)) return '';
     return new Date(t + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -497,8 +550,6 @@ export class MonthlyMisService {
     const scope = plantFilterMany(access, q.plantId, q.plantIds, NEED.view);
     const month = this.monthOf(q);
     return this.asActor(access, async (tx) => {
-      const { rows: all } = await this.filterRows(tx, scope, q);
-      const rows = this.narrow(all, q);
       const byStatus = await tx.monthlyMis.groupBy({
         by: ['status'],
         where: this.where(scope, q, false),
@@ -513,6 +564,24 @@ export class MonthlyMisService {
         draft: count('DRAFT'),
         notStarted: await this.notStarted(tx, scope, q.month),
       };
+
+      if (q.status === 'NOT_INITIATED') {
+        const { rows: all } = await this.listNotInitiated(tx, scope, q, month);
+        const rows = this.narrow(all, q);
+        const start = (q.page - 1) * q.pageSize;
+        return {
+          rows: rows.slice(start, start + q.pageSize),
+          total: rows.length,
+          page: q.page,
+          pageSize: q.pageSize,
+          month,
+          cards,
+          totals: totalsOf(rows),
+        };
+      }
+
+      const { rows: all } = await this.filterRows(tx, scope, q);
+      const rows = this.narrow(all, q);
       const start = (q.page - 1) * q.pageSize;
       return {
         rows: rows.slice(start, start + q.pageSize),

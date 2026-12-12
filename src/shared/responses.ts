@@ -210,7 +210,8 @@ export interface PersonRef {
 
 /** One row of the Daily MIS table (DMIS-T1…T11). Decimals are fixed-decimal strings. */
 export interface DailyMisListRow {
-  id: string;
+  /** Null for a Not initiated plant-day (nothing saved). */
+  id: string | null;
   plant: PlantRef;
   /** ISO date `yyyy-MM-dd`. */
   reportDate: string;
@@ -230,12 +231,12 @@ export interface DailyMisListRow {
   stockGainLoss: string | null;
   /** F39 */
   accuracyZero: string | null;
-  status: ReportStatus;
+  status: ReportStatus | 'NOT_INITIATED';
   /** Set when the row was returned. Null on every other status. */
   returnReason: string | null;
   enteredBy: string;
-  /** Last modified (instant). */
-  updatedAt: string;
+  /** Last modified (instant). Null for Not initiated. */
+  updatedAt: string | null;
 }
 
 /**
@@ -340,7 +341,8 @@ export interface ApprovalQueueItem {
 
 /** One row of the Monthly MIS table (MMIS-T1…T11, D-16). */
 export interface MonthlyMisListRow {
-  id: string;
+  /** Null for a Not initiated plant-month (nothing saved). */
+  id: string | null;
   plant: PlantRef;
   /** `yyyy-MM`. */
   month: string;
@@ -356,9 +358,10 @@ export interface MonthlyMisListRow {
   cylinderDespatches: string;
   /** S9 */
   ttLoading: string;
-  status: ReportStatus;
+  status: ReportStatus | 'NOT_INITIATED';
   enteredBy: string;
-  updatedAt: string;
+  /** Null for Not initiated. */
+  updatedAt: string | null;
 }
 
 /** Totals of the whole filter — the footer and the download print exactly these (D-87). */

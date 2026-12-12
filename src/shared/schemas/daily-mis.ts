@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 import { sumDecimals } from '../decimal';
-import { REPORT_STATUSES } from '../enums';
+import { REPORT_LIST_STATUSES, REPORT_STATUSES } from '../enums';
 import { DAILY_MIS_FIELDS, type DailyMisFieldKey } from '../fields/daily-mis';
 import type { FieldDef } from '../fields/types';
 import { isIsoDate } from '../ist';
@@ -108,9 +108,10 @@ const dailyMisFilterShape = z.object({
     .string()
     .refine((v) => isIsoDate(v), FIELD_MESSAGES.dateInvalid)
     .optional(),
-  status: z.enum(REPORT_STATUSES).optional(),
+  status: z.enum(REPORT_LIST_STATUSES).optional(),
+  /** Pending Reports queue: when true and status is unset, exclude Approved. */
+  pending: z.coerce.boolean().optional(),
 });
-
 function checkRange(
   v: { from?: string | undefined; to?: string | undefined },
   ctx: z.RefinementCtx,

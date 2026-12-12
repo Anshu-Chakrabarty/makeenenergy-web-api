@@ -32,11 +32,12 @@ import type { ResolvedAccess } from '../access/access.service';
 import { AuditAction, AuditLogService } from '../audit-log/audit-log.service';
 import { DailyMisService } from './daily-mis.service';
 
-export const STATUS_LABEL = {
+export const STATUS_LABEL: Record<string, string> = {
   DRAFT: 'Draft',
   PENDING: 'Pending',
   APPROVED: 'Approved',
   RETURNED: 'Returned',
+  NOT_INITIATED: 'Not initiated',
 };
 
 /** The grid's column filters and search, for the file header (the file states what it holds). */
@@ -44,7 +45,7 @@ function gridText(f: DailyMisFilter): string {
   const parts = f.filters.map((x) => {
     const def = DAILY_MIS_GRID_FIELDS[x.field as DailyMisGridField];
     const show = (v: string): string => {
-      if (def.kind === 'enum') return STATUS_LABEL[v as ReportStatus];
+      if (def.kind === 'enum') return STATUS_LABEL[v as ReportStatus] ?? v;
       if (def.kind === 'date') return formatDate(v);
       return v;
     };
@@ -76,12 +77,12 @@ const COLUMNS: readonly ReportColumn<DailyMisListRow>[] = [
   },
   { header: 'Stock loss / gain (MT)', width: 17, decimals: 3, value: (r) => r.stockGainLoss },
   { header: 'Accuracy', width: 12, decimals: 2, value: (r) => r.accuracyZero },
-  { header: 'Status', width: 11, value: (r) => STATUS_LABEL[r.status] },
+  { header: 'Status', width: 11, value: (r) => STATUS_LABEL[r.status] ?? r.status },
   { header: 'Entered by', width: 16, value: (r) => r.enteredBy },
   {
     header: 'Last modified (IST)',
     width: 20,
-    value: (r) => formatDateTimeIst(new Date(r.updatedAt)),
+    value: (r) => (r.updatedAt ? formatDateTimeIst(new Date(r.updatedAt)) : '—'),
   },
 ];
 
@@ -210,7 +211,7 @@ function shown(def: FieldDef, d: DailyMisDetail): string {
     monthYear: formatMonthYear(d.reportDate),
     updatedAt: formatDateTimeIst(new Date(d.updatedAt)),
     enteredBy: d.enteredBy.name,
-    status: STATUS_LABEL[d.status],
+    status: STATUS_LABEL[d.status] ?? d.status,
   };
   if (def.key in header) return header[def.key] ?? '—';
   const raw =

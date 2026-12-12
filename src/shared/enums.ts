@@ -9,6 +9,20 @@
 export const REPORT_STATUSES = ['DRAFT', 'PENDING', 'APPROVED', 'RETURNED'] as const;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
 
+/** Pending Reports queue filter (excludes Approved; includes derived Not initiated). */
+export const PENDING_REPORT_STATUSES = ['NOT_INITIATED', 'DRAFT', 'PENDING', 'RETURNED'] as const;
+export type PendingReportStatus = (typeof PENDING_REPORT_STATUSES)[number];
+
+/** List/query status including derived Not initiated plant-periods. */
+export const REPORT_LIST_STATUSES = [
+  'DRAFT',
+  'PENDING',
+  'APPROVED',
+  'RETURNED',
+  'NOT_INITIATED',
+] as const;
+export type ReportListStatus = (typeof REPORT_LIST_STATUSES)[number];
+
 export const EXCEPTION_STATUSES = ['PARTIAL', 'PENDING', 'COMPLETED'] as const;
 export type ExceptionStatus = (typeof EXCEPTION_STATUSES)[number];
 

@@ -6,6 +6,7 @@ import {
   CYLINDER_SIZES,
   CYLINDER_STAT_CATEGORIES,
   INVENTORY_ITEMS,
+  REPORT_LIST_STATUSES,
   REPORT_STATUSES,
   type CylinderSize,
   type CylinderStatCategory,
@@ -143,7 +144,9 @@ const monthlyFilterShape = z.object({
     .string()
     .refine((v) => isIsoMonth(v), MONTHLY_MIS_MESSAGES.monthInvalid)
     .optional(),
-  status: z.enum(REPORT_STATUSES).optional(),
+  status: z.enum(REPORT_LIST_STATUSES).optional(),
+  /** Pending Reports queue: when true and status is unset, exclude Approved. */
+  pending: z.coerce.boolean().optional(),
 });
 export type MonthlyMisFilter = z.infer<typeof monthlyFilterShape>;
 

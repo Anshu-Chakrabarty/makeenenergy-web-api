@@ -51,12 +51,12 @@ const COLUMNS: readonly ReportColumn<MonthlyMisListRow>[] = [
     value: (r) => r.cylinderDespatches,
   },
   { header: 'TT loading (MT)', width: 14, decimals: 3, value: (r) => r.ttLoading },
-  { header: 'Status', width: 11, value: (r) => STATUS_LABEL[r.status] },
+  { header: 'Status', width: 11, value: (r) => STATUS_LABEL[r.status] ?? r.status },
   { header: 'Entered by', width: 16, value: (r) => r.enteredBy },
   {
     header: 'Last modified (IST)',
     width: 20,
-    value: (r) => formatDateTimeIst(new Date(r.updatedAt)),
+    value: (r) => (r.updatedAt ? formatDateTimeIst(new Date(r.updatedAt)) : '—'),
   },
 ];
 
