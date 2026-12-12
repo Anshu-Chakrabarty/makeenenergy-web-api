@@ -20,9 +20,9 @@ import {
   daysBetween,
   firstDayOfMonth,
   formatMonthYear,
+  addMonths,
   hoursBetween,
   istCurrentMonth,
-  lastThreeMonthsStartMonth,
   waitingDays,
   istToday,
   lastDayOfMonth,
@@ -92,6 +92,17 @@ const monthDate = (month: string): Date => dateOf(firstDayOfMonth(month));
 export function defaultMonth(now: Date = new Date()): string {
   const [y, m] = istCurrentMonth(now).split('-').map(Number) as [number, number];
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+/** Three months before the current India month. December → September through November. */
+function previousThreeMonthsWindow(now: Date = new Date()): { earliest: string; latest: string } {
+  const current = istCurrentMonth(now);
+  return { earliest: addMonths(current, -3), latest: addMonths(current, -1) };
+}
+
+function previousThreeMonthsFilter(now: Date = new Date()): { gte: Date; lte: Date } {
+  const window = previousThreeMonthsWindow(now);
+  return { gte: monthDate(window.earliest), lte: monthDate(window.latest) };
 }
 
 const fixed = (v: Prisma.Decimal | null, dp: number): string | null =>
@@ -190,7 +201,7 @@ export class MonthlyMisService {
   ): Prisma.MonthlyMisWhereInput {
     const monthWindow = f.month
       ? { month: monthDate(f.month) }
-      : { month: { gte: monthDate(lastThreeMonthsStartMonth()) } };
+      : { month: previousThreeMonthsFilter() };
     return {
       ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
       ...monthWindow,
@@ -1006,7 +1017,7 @@ export class MonthlyMisService {
       const rows = await tx.monthlyMis.findMany({
         where: {
           status: 'PENDING',
-          month: { gte: monthDate(lastThreeMonthsStartMonth()) },
+          month: previousThreeMonthsFilter(),
           plant: { deletedAt: null },
           ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
         },
