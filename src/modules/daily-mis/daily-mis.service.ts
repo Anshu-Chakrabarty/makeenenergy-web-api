@@ -97,7 +97,14 @@ const listSelect = {
   enteredById: true,
   approvedById: true,
   updatedAt: true,
-  plant: { select: { id: true, name: true, code: true } },
+  plant: {
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      manager: { select: { id: true, name: true } },
+    },
+  },
 } as const satisfies Prisma.DailyMisSelect;
 type ListRecord = Prisma.DailyMisGetPayload<{ select: typeof listSelect }>;
 
@@ -320,7 +327,7 @@ export class DailyMisService {
     const despatch = despatchOf(r);
     return {
       id: r.id,
-      plant: r.plant,
+      plant: { id: r.plant.id, name: r.plant.name, code: r.plant.code },
       reportDate: iso(r.reportDate),
       physicalStock: fixed(r.physicalStock, 3),
       bottlingDespatches: despatch,
@@ -334,6 +341,7 @@ export class DailyMisService {
       returnReason: r.returnReason,
       enteredBy: names.get(r.enteredById) ?? '—',
       approvedBy: r.approvedById ? (names.get(r.approvedById) ?? '—') : null,
+      plantManager: r.plant.manager?.name ?? null,
       updatedAt: r.updatedAt.toISOString(),
     };
   }
@@ -409,8 +417,10 @@ export class DailyMisService {
     const term = q.q?.trim() ? q.q.trim().toLowerCase() : null;
     const offset = (q.page - 1) * q.pageSize;
     const base = Prisma.sql`
-      SELECT p.id AS plant_id, p.name::text AS plant_name, p.code::text AS plant_code, d.day::date AS day
+      SELECT p.id AS plant_id, p.name::text AS plant_name, p.code::text AS plant_code,
+             u.name::text AS manager_name, d.day::date AS day
         FROM plants p
+        JOIN users u ON u.id = p.manager_id
         CROSS JOIN LATERAL generate_series(GREATEST(${from}::date, p.start_date), ${end}::date, interval '1 day') AS d(day)
        WHERE p.deleted_at IS NULL
          AND p.status = 'WORKING'
@@ -424,7 +434,13 @@ export class DailyMisService {
           OR lower(r.plant_code) LIKE ${'%' + (term ?? '') + '%'})`;
     const total = countRows[0]?.n ?? 0;
     const raw = await tx.$queryRaw<
-      { plant_id: string; plant_name: string; plant_code: string; day: Date }[]
+      {
+        plant_id: string;
+        plant_name: string;
+        plant_code: string;
+        manager_name: string;
+        day: Date;
+      }[]
     >`
       SELECT * FROM (${base}) r
        WHERE (${term}::text IS NULL
@@ -450,6 +466,7 @@ export class DailyMisService {
         returnReason: null,
         enteredBy: '—',
         approvedBy: null,
+        plantManager: r.manager_name,
         updatedAt: null,
       })),
     };

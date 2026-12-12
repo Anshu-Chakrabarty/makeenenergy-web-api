@@ -237,6 +237,8 @@ export interface DailyMisListRow {
   enteredBy: string;
   /** Approver name when Approved; otherwise null. */
   approvedBy: string | null;
+  /** Plant manager name for this plant (Waiting for on Pending rows). */
+  plantManager: string | null;
   /** Last modified (instant). Null for Not initiated. */
   updatedAt: string | null;
 }
@@ -364,6 +366,8 @@ export interface MonthlyMisListRow {
   returnReason: string | null;
   enteredBy: string;
   approvedBy: string | null;
+  /** Plant manager name for this plant (Waiting for on Pending rows). */
+  plantManager: string | null;
   /** Null for Not initiated. */
   updatedAt: string | null;
 }

@@ -126,7 +126,14 @@ const listSelect = {
   enteredById: true,
   approvedById: true,
   updatedAt: true,
-  plant: { select: { id: true, name: true, code: true } },
+  plant: {
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      manager: { select: { id: true, name: true } },
+    },
+  },
 } as const satisfies Prisma.MonthlyMisSelect;
 type ListRecord = Prisma.MonthlyMisGetPayload<{ select: typeof listSelect }>;
 
@@ -361,7 +368,7 @@ export class MonthlyMisService {
   private toListRow(r: ListRecord, s: Summarised, names: Map<string, string>): MonthlyMisListRow {
     return {
       id: r.id,
-      plant: r.plant,
+      plant: { id: r.plant.id, name: r.plant.name, code: r.plant.code },
       month: monthKey(r.month),
       totalProduction: s.items.totalProduction,
       totalShifts: Number(s.items.totalShifts),
@@ -373,6 +380,7 @@ export class MonthlyMisService {
       returnReason: r.returnReason,
       enteredBy: names.get(r.enteredById) ?? '—',
       approvedBy: r.approvedById ? (names.get(r.approvedById) ?? '—') : null,
+      plantManager: r.plant.manager?.name ?? null,
       updatedAt: r.updatedAt.toISOString(),
     };
   }
@@ -438,7 +446,12 @@ export class MonthlyMisService {
             }
           : {}),
       },
-      select: { id: true, name: true, code: true },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        manager: { select: { name: true } },
+      },
       orderBy: { name: 'asc' },
     });
     const rows: MonthlyMisListRow[] = plants.map((p) => ({
@@ -455,6 +468,7 @@ export class MonthlyMisService {
       returnReason: null,
       enteredBy: '—',
       approvedBy: null,
+      plantManager: p.manager?.name ?? null,
       updatedAt: null,
     }));
     return { rows, total: rows.length };
