@@ -9,7 +9,8 @@ import type { FieldDef } from '../fields/types';
 import { isIsoDate } from '../ist';
 import { computeDailyMisDerived, type DailyMisDerived } from '../rules/daily-mis';
 import { FIELD_MESSAGES, pastIsoDate, valueSchemaFor } from './field-values';
-import { gridQueryShape, type GridFieldMap } from './grid';
+import { gridQueryShape, plantIdsFilterField, type GridFieldMap } from './grid';
+import { lastExactThreeMonthsRange } from './insights';
 
 /** Exact texts for the Daily MIS screens and the approval queue. */
 export const DAILY_MIS_MESSAGES = {
@@ -26,7 +27,7 @@ export const DAILY_MIS_MESSAGES = {
   plantDateFixed: 'Plant and date cannot change after the report is submitted.',
   notFound: 'Daily MIS not found.',
   rangeOrder: 'The “to” date must be on or after the “from” date.',
-  rangeTooLong: 'Choose at most 366 days.',
+  rangeTooLong: 'Choose dates within the last 3 months only.',
 } as const;
 
 /** Fields the person types (1–60 minus plant, date and the system-shown / computed ones). */
@@ -79,15 +80,15 @@ export const DAILY_MIS_GRID_FIELDS = {
   plant: { kind: 'text', label: 'Plant' },
   reportDate: { kind: 'date', label: 'Date' },
   physicalStock: { kind: 'number', scale: 3, label: 'Physical Stock' },
-  bottlingDespatches: { kind: 'number', scale: 3, label: 'Bottling despatches (MT)' },
-  cylFilled142: { kind: 'number', scale: 0, label: 'Cylinder filled 14.2 kg' },
-  cylFilled19: { kind: 'number', scale: 0, label: 'Cylinder filled 19 kg' },
-  cylFilledOther: { kind: 'number', scale: 0, label: 'Cyl. filled 5 / 35 / 47.5 / 425 kg' },
-  carouselsOperated: { kind: 'number', scale: 0, label: 'Carousels operated' },
-  stockGainLoss: { kind: 'number', scale: 3, label: 'Stock loss / gain (MT)' },
+  bottlingDespatches: { kind: 'number', scale: 3, label: 'Bottling Despatches (MT)' },
+  cylFilled142: { kind: 'number', scale: 0, label: 'Cylinder Filled 14.2 kg' },
+  cylFilled19: { kind: 'number', scale: 0, label: 'Cylinder Filled 19 kg' },
+  cylFilledOther: { kind: 'number', scale: 0, label: 'Cyl. Filled 5 / 35 / 47.5 / 425 kg' },
+  carouselsOperated: { kind: 'number', scale: 0, label: 'Carousels Operated' },
+  stockGainLoss: { kind: 'number', scale: 3, label: 'Stock Loss / Gain (MT)' },
   accuracyZero: { kind: 'number', scale: 2, label: 'Accuracy' },
   status: { kind: 'enum', options: REPORT_STATUSES, label: 'Status' },
-  updatedAt: { kind: 'date', instant: true, label: 'Last modified (IST)' },
+  updatedAt: { kind: 'date', instant: true, label: 'Last Modified (IST)' },
 } as const satisfies GridFieldMap;
 export type DailyMisGridField = keyof typeof DAILY_MIS_GRID_FIELDS;
 
@@ -98,6 +99,7 @@ export type DailyMisGridField = keyof typeof DAILY_MIS_GRID_FIELDS;
 const dailyMisFilterShape = z.object({
   ...gridQueryShape(DAILY_MIS_GRID_FIELDS),
   plantId: z.uuid().optional(),
+  plantIds: plantIdsFilterField(),
   from: z
     .string()
     .refine((v) => isIsoDate(v), FIELD_MESSAGES.dateInvalid)
@@ -113,13 +115,29 @@ function checkRange(
   v: { from?: string | undefined; to?: string | undefined },
   ctx: z.RefinementCtx,
 ): void {
-  if (!v.from || !v.to) return;
-  if (v.to < v.from) {
+  if (v.from && v.to && v.to < v.from) {
     ctx.addIssue({ code: 'custom', path: ['to'], message: DAILY_MIS_MESSAGES.rangeOrder });
-  } else if ((Date.parse(v.to) - Date.parse(v.from)) / 86_400_000 > 366) {
+    return;
+  }
+  const window = lastExactThreeMonthsRange();
+  if (v.from && (v.from < window.from || v.from > window.to)) {
+    ctx.addIssue({ code: 'custom', path: ['from'], message: DAILY_MIS_MESSAGES.rangeTooLong });
+  }
+  if (v.to && (v.to < window.from || v.to > window.to)) {
     ctx.addIssue({ code: 'custom', path: ['to'], message: DAILY_MIS_MESSAGES.rangeTooLong });
   }
 }
+
+/** Latest non-draft Daily MIS strictly before a date (prior-day carry-forward). */
+export const dailyMisPriorQuerySchema = z.object({
+  plantId: z.uuid(),
+  date: z
+    .string()
+    .trim()
+    .min(1, FIELD_MESSAGES.dateRequired)
+    .refine((v) => isIsoDate(v), FIELD_MESSAGES.dateInvalid),
+});
+export type DailyMisPriorQuery = z.infer<typeof dailyMisPriorQuerySchema>;
 
 export const dailyMisQuerySchema = dailyMisFilterShape
   .extend({

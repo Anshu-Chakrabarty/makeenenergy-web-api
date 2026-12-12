@@ -53,11 +53,43 @@ export function plantFilter(
   requestedPlantId: string | undefined,
   need: PlantNeed,
 ): PlantScope {
-  if (requestedPlantId !== undefined) {
-    assertPlant(access, requestedPlantId, need);
-    return { all: false, plantIds: [requestedPlantId] };
+  return plantFilterMany(access, requestedPlantId, undefined, need);
+}
+
+/**
+ * Multi-plant variant of `plantFilter` (SEC-9): validates every requested plant ID, returning
+ * an explicit scope when `plantIds` or `plantId` is present, or all allowed plants otherwise.
+ */
+export function plantFilterMany(
+  access: ResolvedAccess,
+  requestedPlantId: string | undefined,
+  requestedPlantIds: readonly string[] | undefined,
+  need: PlantNeed,
+): PlantScope {
+  const requested = requestedPlantIds?.length
+    ? [...new Set(requestedPlantIds)]
+    : requestedPlantId !== undefined
+      ? [requestedPlantId]
+      : undefined;
+  if (requested !== undefined) {
+    for (const id of requested) assertPlant(access, id, need);
+    return { all: false, plantIds: requested };
   }
   return plantScope(access, need);
+}
+
+/** Selected plant IDs from either `plantIds` or legacy single `plantId`. */
+export function selectedPlantIds(
+  plantId: string | undefined,
+  plantIds: readonly string[] | undefined,
+): string[] {
+  return plantIds?.length ? [...new Set(plantIds)] : plantId ? [plantId] : [];
+}
+
+/** Export header label for one or multiple selected plant names. */
+export function formatPlantFilterLabel(names: readonly string[]): string | null {
+  if (names.length === 0) return null;
+  return names.length <= 3 ? names.join(', ') : `${names.length} plants`;
 }
 
 /** Prisma `where` fragment for a scope (`{}` for all plants). */

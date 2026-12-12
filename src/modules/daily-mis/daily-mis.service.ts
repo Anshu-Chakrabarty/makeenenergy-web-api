@@ -4,7 +4,10 @@ import { forbidden } from '../../common/access/access.guard';
 import {
   assertPlant,
   canOnPlant,
+  formatPlantFilterLabel,
   plantFilter,
+  plantFilterMany,
+  selectedPlantIds,
   type PlantNeed,
   type PlantScope,
 } from '../../common/access/plant-scope';
@@ -27,6 +30,7 @@ import {
   fromScaled,
   hoursBetween,
   istToday,
+  lastExactThreeMonthsRange,
   waitingDays,
   toScaled,
   type ApprovalQueueItem,
@@ -192,14 +196,13 @@ export class DailyMisService {
   }
 
   /**
-   * Bounds for the Not-started count. The table applies a report date only when
-   * the caller sent one, so a missing start counts from each plant's own start
-   * and a missing end stops at today.
+   * Bounds for the Not-started count and the period caption. Chosen dates win;
+   * when the screen opens with no date, the last 3 months (never an epoch / 1970 window).
    */
   range(f: DailyMisFilter): { from: string; to: string } {
-    const today = istToday();
-    const to = f.to ?? (f.from && f.from > today ? f.from : today);
-    const from = f.from ?? '1970-01-01';
+    const window = lastExactThreeMonthsRange();
+    const to = f.to ?? (f.from && f.from > window.to ? f.from : window.to);
+    const from = f.from ?? (f.to ? to : window.from);
     return { from, to };
   }
 
@@ -214,13 +217,11 @@ export class DailyMisService {
     f: DailyMisFilter,
     withStatus: boolean,
   ): Promise<Prisma.DailyMisWhereInput> {
-    const dateRange: Prisma.DateTimeFilter | undefined =
-      f.from || f.to
-        ? {
-            ...(f.from ? { gte: dateOf(f.from) } : {}),
-            ...(f.to ? { lte: dateOf(f.to) } : {}),
-          }
-        : undefined;
+    const { from, to } = this.range(f);
+    const dateRange: Prisma.DateTimeFilter = {
+      gte: dateOf(from),
+      lte: dateOf(to),
+    };
     const filters = withStatus ? f.filters : f.filters.filter((x) => x.field !== 'status');
     const and = gridWhere(
       filters,
@@ -384,7 +385,7 @@ export class DailyMisService {
   }
 
   async list(access: ResolvedAccess, q: DailyMisQuery): Promise<DailyMisPage> {
-    const scope = plantFilter(access, q.plantId, NEED.view);
+    const scope = plantFilterMany(access, q.plantId, q.plantIds, NEED.view);
     const { from, to } = this.range(q);
     return this.asActor(access, async (tx) => {
       const where = await this.where(tx, scope, q, true);
@@ -433,8 +434,8 @@ export class DailyMisService {
     to: string;
     plantName: string | null;
   }> {
-    const scope = plantFilter(access, f.plantId, NEED.download);
-    const { from, to } = this.range(f);
+    const scope = plantFilterMany(access, f.plantId, f.plantIds, NEED.download);
+    const { to } = this.range(f);
     return this.asActor(access, async (tx) => {
       const where = await this.where(tx, scope, f, true);
       const total = await tx.dailyMis.count({ where });
@@ -450,21 +451,59 @@ export class DailyMisService {
         tx,
         records.map((r) => r.enteredById),
       );
-      const plant = f.plantId
-        ? await tx.plant.findUnique({ where: { id: f.plantId }, select: { name: true } })
-        : null;
+      const { from } = this.range(f);
+      const selectedIds = selectedPlantIds(f.plantId, f.plantIds);
+      const plants =
+        selectedIds.length > 0
+          ? await tx.plant.findMany({
+              where: { id: { in: selectedIds } },
+              orderBy: { name: 'asc' },
+              select: { name: true },
+            })
+          : [];
+      const plantName = formatPlantFilterLabel(plants.map((p) => p.name));
       return {
         rows: records.map((r) => this.toListRow(r, names)),
         totals: await this.totals(tx, where),
         from,
         to,
-        plantName: plant?.name ?? null,
+        plantName,
       };
     });
   }
 
   async get(access: ResolvedAccess, id: string): Promise<DailyMisDetail> {
     return this.asActor(access, (tx) => this.detail(tx, access, id));
+  }
+
+  /**
+   * Latest non-draft Daily MIS before `date` for the plant (Approved preferred, then Pending, then Returned).
+   * Used for yesterday values and carry-over on the entry form.
+   */
+  async prior(
+    access: ResolvedAccess,
+    plantId: string,
+    date: string,
+  ): Promise<DailyMisDetail | null> {
+    assertPlant(access, plantId, NEED.view);
+    return this.asActor(access, async (tx) => {
+      await this.plantExists(tx, plantId);
+      const before = dateOf(date);
+      for (const status of ['APPROVED', 'PENDING', 'RETURNED'] as const) {
+        const row = await tx.dailyMis.findFirst({
+          where: {
+            plantId,
+            status,
+            reportDate: { lt: before },
+            plant: { deletedAt: null },
+          },
+          orderBy: { reportDate: 'desc' },
+          select: { id: true },
+        });
+        if (row) return this.detail(tx, access, row.id);
+      }
+      return null;
+    });
   }
 
   private async detail(tx: Tx, access: ResolvedAccess, id: string): Promise<DailyMisDetail> {
@@ -936,13 +975,15 @@ export class DailyMisService {
     });
   }
 
-  /** Approval queue (APPR-Q1): Pending rows the person may approve, oldest first. */
+  /** Approval queue (APPR-Q1): Pending rows the person may approve, newest first. */
   async queue(access: ResolvedAccess, plantId: string | undefined): Promise<ApprovalQueueItem[]> {
     const scope = plantFilter(access, plantId, NEED.approve);
+    const window = lastExactThreeMonthsRange();
     return this.asActor(access, async (tx) => {
       const rows = await tx.dailyMis.findMany({
         where: {
           status: 'PENDING',
+          reportDate: { gte: dateOf(window.from), lte: dateOf(window.to) },
           plant: { deletedAt: null },
           ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
         },
@@ -955,7 +996,7 @@ export class DailyMisService {
           version: true,
           plant: { select: { id: true, name: true, code: true } },
         },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 500,
       });
       const names = await this.names(

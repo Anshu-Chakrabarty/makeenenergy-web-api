@@ -5,7 +5,10 @@ import { compareNullableDecimal, gridNumberMatches } from '../../common/grid/pri
 import {
   assertPlant,
   canOnPlant,
+  formatPlantFilterLabel,
   plantFilter,
+  plantFilterMany,
+  selectedPlantIds,
   type PlantNeed,
   type PlantScope,
 } from '../../common/access/plant-scope';
@@ -17,9 +20,11 @@ import {
   daysBetween,
   firstDayOfMonth,
   formatMonthYear,
+  addMonths,
   hoursBetween,
   istCurrentMonth,
   waitingDays,
+  istToday,
   lastDayOfMonth,
   sumDecimals,
   type ApprovalQueueItem,
@@ -35,6 +40,8 @@ import {
   type MonthlyMisQuery,
   type MonthlyMisSaveInput,
   type MonthlyMisTotals,
+  type MonthlySummaryDay,
+  type MonthlySummaryDayStatus,
   type MonthlySummaryView,
   type PersonRef,
   type ReportStatus,
@@ -77,6 +84,7 @@ const conflict = (message: string): AppError =>
 const waiting = (from: Date, to: Date): number => Math.round(hoursBetween(from, to) * 10) / 10;
 
 const monthKey = (d: Date): string => d.toISOString().slice(0, 7);
+const iso = (d: Date): string => d.toISOString().slice(0, 10);
 const dateOf = (v: string): Date => new Date(`${v}T00:00:00.000Z`);
 const monthDate = (month: string): Date => dateOf(firstDayOfMonth(month));
 
@@ -84,6 +92,17 @@ const monthDate = (month: string): Date => dateOf(firstDayOfMonth(month));
 export function defaultMonth(now: Date = new Date()): string {
   const [y, m] = istCurrentMonth(now).split('-').map(Number) as [number, number];
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+/** Three months before the current India month. December → September through November. */
+function previousThreeMonthsWindow(now: Date = new Date()): { earliest: string; latest: string } {
+  const current = istCurrentMonth(now);
+  return { earliest: addMonths(current, -3), latest: addMonths(current, -1) };
+}
+
+function previousThreeMonthsFilter(now: Date = new Date()): { gte: Date; lte: Date } {
+  const window = previousThreeMonthsWindow(now);
+  return { gte: monthDate(window.earliest), lte: monthDate(window.latest) };
 }
 
 const fixed = (v: Prisma.Decimal | null, dp: number): string | null =>
@@ -180,9 +199,12 @@ export class MonthlyMisService {
     f: MonthlyMisFilter,
     withStatus: boolean,
   ): Prisma.MonthlyMisWhereInput {
+    const monthWindow = f.month
+      ? { month: monthDate(f.month) }
+      : { month: previousThreeMonthsFilter() };
     return {
       ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
-      ...(f.month ? { month: monthDate(f.month) } : {}),
+      ...monthWindow,
       plant: { deletedAt: null },
       ...(withStatus && f.status ? { status: f.status } : {}),
     };
@@ -199,6 +221,43 @@ export class MonthlyMisService {
   }
 
   /** Items 1–25 from the Approved Daily rows of each plant in one month (one query). */
+  /** Day strip for Section A: every calendar day in the month with its Daily MIS status (IST). */
+  private async monthDayStrip(
+    tx: Tx,
+    plantId: string,
+    month: string,
+    now: Date = new Date(),
+  ): Promise<MonthlySummaryDay[]> {
+    const today = istToday(now);
+    const dim = daysInMonth(month);
+    const rows = await tx.dailyMis.findMany({
+      where: {
+        plantId,
+        reportDate: {
+          gte: dateOf(firstDayOfMonth(month)),
+          lte: dateOf(lastDayOfMonth(month)),
+        },
+      },
+      select: { reportDate: true, status: true },
+    });
+    const byDate = new Map<string, ReportStatus>();
+    for (const row of rows) {
+      byDate.set(iso(row.reportDate), row.status);
+    }
+    const days: MonthlySummaryDay[] = [];
+    for (let d = 1; d <= dim; d++) {
+      const date = `${month}-${String(d).padStart(2, '0')}`;
+      let status: MonthlySummaryDayStatus;
+      if (date > today) {
+        status = 'UPCOMING';
+      } else {
+        status = byDate.get(date) ?? 'NONE';
+      }
+      days.push({ date, status });
+    }
+    return days;
+  }
+
   private async liveSummaries(
     tx: Tx,
     plantIds: readonly string[],
@@ -435,7 +494,7 @@ export class MonthlyMisService {
   }
 
   async list(access: ResolvedAccess, q: MonthlyMisQuery): Promise<MonthlyMisPage> {
-    const scope = plantFilter(access, q.plantId, NEED.view);
+    const scope = plantFilterMany(access, q.plantId, q.plantIds, NEED.view);
     const month = this.monthOf(q);
     return this.asActor(access, async (tx) => {
       const { rows: all } = await this.filterRows(tx, scope, q);
@@ -477,14 +536,21 @@ export class MonthlyMisService {
     month: string;
     plantName: string | null;
   }> {
-    const scope = plantFilter(access, f.plantId, NEED.download);
+    const scope = plantFilterMany(access, f.plantId, f.plantIds, NEED.download);
     return this.asActor(access, async (tx) => {
       const { rows: all } = await this.filterRows(tx, scope, f);
       const rows = this.narrow(all, f);
-      const plant = f.plantId
-        ? await tx.plant.findUnique({ where: { id: f.plantId }, select: { name: true } })
-        : null;
-      return { rows, totals: totalsOf(rows), month: this.monthOf(f), plantName: plant?.name ?? null };
+      const selectedIds = selectedPlantIds(f.plantId, f.plantIds);
+      const plants =
+        selectedIds.length > 0
+          ? await tx.plant.findMany({
+              where: { id: { in: selectedIds } },
+              orderBy: { name: 'asc' },
+              select: { name: true },
+            })
+          : [];
+      const plantName = formatPlantFilterLabel(plants.map((p) => p.name));
+      return { rows, totals: totalsOf(rows), month: this.monthOf(f), plantName };
     });
   }
 
@@ -498,11 +564,13 @@ export class MonthlyMisService {
     return this.asActor(access, async (tx) => {
       await this.plantExists(tx, plantId);
       const s = (await this.liveSummaries(tx, [plantId], month)).get(plantId);
+      const days = await this.monthDayStrip(tx, plantId, month);
       return {
         items: s?.items ?? summaryOf([]),
         approvedDays: s?.approvedDays ?? 0,
         daysInMonth: daysInMonth(month),
         frozen: false,
+        days,
       };
     });
   }
@@ -524,6 +592,7 @@ export class MonthlyMisService {
     assertPlant(access, r.plantId, NEED.view);
     const month = monthKey(r.month);
     const s = this.summaryFor(r, await this.liveSummaries(tx, [r.plantId], month));
+    const days = await this.monthDayStrip(tx, r.plantId, month);
     const names = await this.names(tx, [
       r.enteredById,
       r.lastModifiedById,
@@ -546,6 +615,7 @@ export class MonthlyMisService {
         approvedDays: s.approvedDays,
         daysInMonth: daysInMonth(month),
         frozen: s.frozen,
+        days,
       },
       values: valuesFromRecord(r),
       trainingTotal: r.trainingTotal,
@@ -940,14 +1010,14 @@ export class MonthlyMisService {
     });
   }
 
-  /** Approval queue (APPR-Q1): Pending Monthly rows the person may approve, oldest first. */
+  /** Approval queue (APPR-Q1): Pending Monthly rows the person may approve, newest first. */
   async queue(access: ResolvedAccess, plantId: string | undefined): Promise<ApprovalQueueItem[]> {
     const scope = plantFilter(access, plantId, NEED.approve);
     return this.asActor(access, async (tx) => {
       const rows = await tx.monthlyMis.findMany({
         where: {
           status: 'PENDING',
-          month: { gte: dateOf('2024-04-01') },
+          month: previousThreeMonthsFilter(),
           plant: { deletedAt: null },
           ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
         },
@@ -960,7 +1030,7 @@ export class MonthlyMisService {
           version: true,
           plant: { select: { id: true, name: true, code: true } },
         },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 500,
       });
       const names = await this.names(

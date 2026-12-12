@@ -146,10 +146,11 @@ describe('Dashboard (DASH-1…9, CARD-0/1, BTN-D1…D4)', () => {
     expect(sum('licences')).toBe(due);
     expect(sum('audit')).toBe(v.cards.auditOverdue);
 
-    // Pending table: oldest first, Approve / Return for Admin.
+    // Pending table: newest first, Approve / Return for Admin.
     expect(v.pending?.length).toBe(18);
     const hours = (v.pending ?? []).map((r) => r.waitingHours);
-    expect([...hours].sort((a, b) => b - a)).toEqual(hours);
+    // Newest first → shortest wait at the top.
+    expect([...hours].sort((a, b) => a - b)).toEqual(hours);
     expect(v.pending?.every((r) => r.can.approve && r.can.return)).toBe(true);
     expect(v.openExceptions?.map((r) => r.status).filter((s) => s === 'PARTIAL')).toHaveLength(2);
   });

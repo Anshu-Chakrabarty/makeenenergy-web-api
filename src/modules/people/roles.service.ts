@@ -21,8 +21,14 @@ import { PrismaService, type Tx } from '../../prisma/prisma.service';
 import type { ResolvedAccess } from '../access/access.service';
 import { AuditAction, AuditLogService } from '../audit-log/audit-log.service';
 import { rederiveBaseRoles } from './base-role';
+import { suggestedRoleNames } from './designation-auto-map';
 import type { RoleSummary, RoleDetail, DesignationRow } from '../../shared';
 export type { RoleSummary, RoleDetail, DesignationRow };
+
+export interface AutoMapResult {
+  mapped: number;
+  designations: { designation: string; roles: string[] }[];
+}
 
 const STANDARD_ORDER = new Map<string, number>(STANDARD_ROLES.map((r, i) => [r.toLowerCase(), i]));
 
@@ -284,17 +290,28 @@ export class RolesService {
     );
   }
 
-  /** Create new role (DSG-3): name, access copied from an existing role, designations mapped. */
+  /** Create a role with copied or empty access and optional designation mappings. */
   async create(
     access: ResolvedAccess,
     input: CreateRoleInput,
     ctx: RequestContext,
   ): Promise<RoleDetail> {
-    const source = await this.get(input.copyFromRoleId).catch((e: unknown) => {
-      if (e instanceof AppError && e.status === HttpStatus.NOT_FOUND)
-        throw unprocessable('copyFromRoleId', PEOPLE_MESSAGES.copyFromRequired);
-      throw e;
-    });
+    const source = input.copyFromRoleId
+      ? await this.get(input.copyFromRoleId).catch((e: unknown) => {
+          if (e instanceof AppError && e.status === HttpStatus.NOT_FOUND)
+            throw unprocessable('copyFromRoleId', PEOPLE_MESSAGES.copyFromRequired);
+          throw e;
+        })
+      : null;
+    const modules =
+      source?.modules ??
+      (Object.fromEntries(MODULES.map((module) => [module, 'HIDDEN'])) as Record<
+        Module,
+        ModuleSetting
+      >);
+    const actions =
+      source?.actions ??
+      (Object.fromEntries(ACTIONS.map((action) => [action, false])) as Record<Action, boolean>);
     const id = await this.prisma.$transaction(async (tx) => {
       const designations = [
         ...new Set(
@@ -308,7 +325,7 @@ export class RolesService {
             name: input.name,
             isStandard: false,
             isAdmin: false,
-            copiedFromId: source.id,
+            copiedFromId: source?.id ?? null,
             updatedById: access.userId,
           },
           select: { id: true },
@@ -319,7 +336,7 @@ export class RolesService {
         throw e;
       }
       // Copying Admin copies its full matrix, never the Admin flag itself.
-      await this.writeAccess(tx, role.id, source.modules, source.actions);
+      await this.writeAccess(tx, role.id, modules, actions);
       if (designations.length > 0) {
         await tx.designationRoleMap.createMany({
           data: designations.map((designation) => ({ designation, roleId: role.id })),
@@ -335,7 +352,7 @@ export class RolesService {
           actorId: access.userId,
           after: {
             name: input.name,
-            copiedFrom: source.name,
+            copiedFrom: source?.name ?? null,
             designations,
             baseRolesChanged: changed,
           },
@@ -390,6 +407,66 @@ export class RolesService {
     return [...rows.values()]
       .map((r) => ({ ...r, roles: r.roles.sort((a, b) => a.name.localeCompare(b.name)) }))
       .sort((a, b) => a.designation.localeCompare(b.designation));
+  }
+
+  /**
+   * Link unmapped KEKA designations to portal roles when the title matches a role
+   * (or a known alias). Idempotent. Re-derives base roles for people who gain a single map.
+   */
+  async autoMapMatching(access: ResolvedAccess, ctx: RequestContext): Promise<AutoMapResult> {
+    const roles = await this.prisma.role.findMany({ select: { id: true, name: true } });
+    const roleIdByName = new Map(roles.map((r) => [r.name, r.id]));
+    const rows = await this.designations();
+    const planned: { designation: string; roleIds: string[]; roleNames: string[] }[] = [];
+    for (const row of rows) {
+      if (row.roles.length > 0) continue;
+      const names = suggestedRoleNames(
+        row.designation,
+        roles.map((r) => r.name),
+      );
+      const roleIds = names
+        .map((n) => roleIdByName.get(n))
+        .filter((id): id is string => id !== undefined);
+      if (roleIds.length === 0) continue;
+      planned.push({ designation: row.designation, roleIds: [...new Set(roleIds)], roleNames: names });
+    }
+    if (planned.length === 0) return { mapped: 0, designations: [] };
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const item of planned) {
+        await tx.designationRoleMap.createMany({
+          data: item.roleIds.map((roleId) => ({ designation: item.designation, roleId })),
+          skipDuplicates: true,
+        });
+      }
+      const changed = await rederiveBaseRoles(
+        tx,
+        planned.map((p) => p.designation),
+      );
+      await this.audit.record(
+        {
+          action: AuditAction.DESIGNATION_MAP_CHANGE,
+          entity: 'designation',
+          entityId: 'auto-map',
+          actorId: access.userId,
+          after: {
+            mapped: planned.length,
+            designations: planned.map((p) => ({
+              designation: p.designation,
+              roleIds: p.roleIds,
+            })),
+            baseRolesChanged: changed,
+          },
+          ctx,
+        },
+        tx,
+      );
+    });
+
+    return {
+      mapped: planned.length,
+      designations: planned.map((p) => ({ designation: p.designation, roles: p.roleNames })),
+    };
   }
 
   /** Map a designation to role(s) (DSG-1/2). Empty roles → unmapped. Base roles re-derived. */

@@ -21,6 +21,7 @@ import {
   shortMonthLabel,
   sumDecimals,
   type GraphChart,
+  type GraphsMeta,
   type GraphsQuery,
   type GraphsView,
   type ManHourSetting,
@@ -216,7 +217,7 @@ export class GraphsService {
     });
   }
 
-  async view(access: ResolvedAccess, q: GraphsQuery): Promise<GraphsView> {
+  private async board(access: ResolvedAccess, q: GraphsQuery): Promise<GraphsView> {
     assertPlant(access, q.plantId, GRAPHS_NEED.view);
     return this.asActor(access, async (tx) => {
       const month = q.month ?? (await this.latestMonthWithFigures(tx, q.plantId)) ?? defaultMonth();
@@ -267,6 +268,20 @@ export class GraphsService {
         manHour,
       };
     });
+  }
+
+  async meta(access: ResolvedAccess, q: GraphsQuery): Promise<GraphsMeta> {
+    const v = await this.board(access, q);
+    return { plant: v.plant, month: v.month, months: v.months, manHour: v.manHour };
+  }
+
+  async chartsOnly(access: ResolvedAccess, q: GraphsQuery): Promise<GraphChart[]> {
+    return (await this.board(access, q)).charts;
+  }
+
+  /** Full board for export — meta + charts from one load. */
+  async view(access: ResolvedAccess, q: GraphsQuery): Promise<GraphsView> {
+    return this.board(access, q);
   }
 
   private charts(

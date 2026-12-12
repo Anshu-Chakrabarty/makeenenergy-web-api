@@ -256,3 +256,30 @@ export function gridQueryShape(fields: GridFieldMap) {
       }),
   };
 }
+
+const uuidSchema = z.uuid();
+
+/** Comma-separated plant UUID list for multi-plant list/export filters. */
+export function plantIdsFilterField() {
+  return z
+    .string()
+    .max(8000)
+    .optional()
+    .transform((text, ctx): string[] | undefined => {
+      if (text === undefined || text.trim() === '') return undefined;
+      const ids = [
+        ...new Set(
+          text
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ),
+      ];
+      if (ids.length === 0) return undefined;
+      if (ids.length > 200 || ids.some((id) => !uuidSchema.safeParse(id).success)) {
+        ctx.addIssue({ code: 'custom', message: 'Invalid plant filter.' });
+        return z.NEVER;
+      }
+      return ids;
+    });
+}

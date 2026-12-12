@@ -8,6 +8,9 @@ import {
   comparisonQuerySchema,
   dashboardQuerySchema,
   graphsQuerySchema,
+  lastExactThreeMonthsRange,
+  lastThreeMonthsRange,
+  lastThreeMonthsStartMonth,
   manHourSettingSchema,
   monthsEnding,
   performanceBuckets,
@@ -101,6 +104,29 @@ describe('Graphs (BTN-P9, GR-4)', () => {
     ]);
     expect(addMonths('2026-01', -1)).toBe('2025-12');
     expect(shortMonthLabel('2026-10')).toBe('Oct 2026');
+  });
+
+  it('lastThreeMonthsRange covers current month plus two prior', () => {
+    expect(lastThreeMonthsRange('2026-12-09')).toEqual({
+      from: '2026-10-01',
+      to: '2026-12-09',
+    });
+    expect(lastThreeMonthsStartMonth('2026-12-09')).toBe('2026-10');
+  });
+
+  it('lastExactThreeMonthsRange goes back 3 months from today and clamps month ends', () => {
+    expect(lastExactThreeMonthsRange('2026-12-10')).toEqual({
+      from: '2026-09-10',
+      to: '2026-12-10',
+    });
+    expect(lastExactThreeMonthsRange('2026-05-31')).toEqual({
+      from: '2026-02-28',
+      to: '2026-05-31',
+    });
+    expect(lastExactThreeMonthsRange('2026-03-10')).toEqual({
+      from: '2025-12-10',
+      to: '2026-03-10',
+    });
   });
 });
 

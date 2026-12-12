@@ -181,12 +181,26 @@ describe('other People schemas', () => {
     expect(createRoleSchema.safeParse({ name: '', copyFromRoleId: U1 }).success).toBe(false);
   });
 
-  it('peopleQuerySchema coerces paging and drops an empty search', () => {
-    expect(peopleQuerySchema.parse({ page: '2', q: '  ' })).toMatchObject({
+  it('peopleQuerySchema coerces paging, drops an empty search, and validates grid filters/sort', () => {
+    const parsed = peopleQuerySchema.parse({ page: '2', q: '  ' });
+    expect(parsed).toMatchObject({
       page: 2,
       pageSize: 50,
       q: undefined,
+      filters: [],
     });
+    expect(parsed.sort).toBeUndefined();
+    expect(
+      peopleQuerySchema.parse({
+        filters: JSON.stringify([{ field: 'name', op: 'contains', value: 'Asha' }]),
+        sort: 'employeeCode:desc',
+      }),
+    ).toMatchObject({
+      filters: [{ field: 'name', op: 'contains', value: 'Asha' }],
+      sort: { field: 'employeeCode', dir: 'desc' },
+    });
+    expect(peopleQuerySchema.safeParse({ sort: 'phone:asc' }).success).toBe(false);
+    expect(peopleQuerySchema.safeParse({ sort: 'aadhaar:desc' }).success).toBe(false);
   });
 
   it('import options default to a dry run', () => {

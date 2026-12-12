@@ -55,7 +55,7 @@ describe('dailyExceptionSaveSchema', () => {
     expect(r.success).toBe(true);
   });
 
-  it('Submit needs the plant status and all 13 answers', () => {
+  it('Submit needs the plant status; unanswered checks are allowed', () => {
     const r = dailyExceptionSaveSchema.safeParse({
       ...base,
       action: 'submit',
@@ -64,7 +64,7 @@ describe('dailyExceptionSaveSchema', () => {
     });
     const m = issues(r);
     expect(m['plantStatus']).toBe(DAILY_EXCEPTION_MESSAGES.plantStatusRequired);
-    expect(m['lines.7.answer']).toBe(DAILY_EXCEPTION_MESSAGES.answerRequired);
+    expect(m['lines.7.answer']).toBeUndefined();
   });
 
   it('a failed check needs its Remarks; an incident needs its description (UXV-9)', () => {

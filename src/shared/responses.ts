@@ -322,7 +322,7 @@ export interface DailyMisRevision extends DailyMisRevisionRef {
   derived: DailyMisDerived;
 }
 
-/** Approval queue row (APPR-Q1): Pending, oldest first. */
+/** Approval queue row (APPR-Q1): Pending, newest first. */
 export interface ApprovalQueueItem {
   id: string;
   module: 'DAILY_MIS' | 'MONTHLY_MIS';
@@ -388,6 +388,21 @@ export interface MonthlyMisPage extends Page<MonthlyMisListRow> {
   totals: MonthlyMisTotals;
 }
 
+/** Per-day status for the Cumulative Daily Summary day strip. */
+export type MonthlySummaryDayStatus =
+  | 'APPROVED'
+  | 'PENDING'
+  | 'DRAFT'
+  | 'RETURNED'
+  | 'NONE'
+  | 'UPCOMING';
+
+export interface MonthlySummaryDay {
+  /** `yyyy-MM-dd`. */
+  date: string;
+  status: MonthlySummaryDayStatus;
+}
+
 /** A. Cumulative Daily Summary (items 1–25) with how many days fed it. */
 export interface MonthlySummaryView {
   items: CumulativeDailySummary;
@@ -396,6 +411,8 @@ export interface MonthlySummaryView {
   daysInMonth: number;
   /** True once the Monthly MIS is Approved: the figures were frozen at approval (MMIS-R4). */
   frozen: boolean;
+  /** One entry per calendar day in the month (day strip). */
+  days: MonthlySummaryDay[];
 }
 
 /** GET /api/monthly-mis/:id */
@@ -965,6 +982,23 @@ export interface ReviewPack extends Page<ReviewPackRow> {
   files: ReviewFile[];
 }
 
+/** KPI strip + summary for Management Review — grid loads separately. */
+export interface ReviewPackHeader {
+  kind: ReviewPack['kind'];
+  period: string;
+  cards: ReviewPack['cards'];
+  summary: ReviewPack['summary'];
+}
+
+/** Plant grid page + files for Management Review. */
+export interface ReviewPackGrid extends Page<ReviewPackRow> {
+  kind: ReviewPack['kind'];
+  period: string;
+  rows: ReviewPackRow[];
+  totals: ReviewPackTotals;
+  files: ReviewFile[];
+}
+
 export interface Comparison {
   mode: 'PLANTS' | 'DATES';
   title: string;
@@ -1001,6 +1035,14 @@ export interface GraphsView {
   /** The six months shown by trend charts, oldest first. */
   months: string[];
   charts: GraphChart[];
+  manHour: { enabled: boolean; hoursPerShift: number | null };
+}
+
+/** Plant/month chrome for Graphs — charts load on a separate route. */
+export interface GraphsMeta {
+  plant: PlantRef;
+  month: string;
+  months: string[];
   manHour: { enabled: boolean; hoursPerShift: number | null };
 }
 

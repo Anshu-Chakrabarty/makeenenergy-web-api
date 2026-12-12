@@ -16,7 +16,7 @@ import type { FieldDef } from '../fields/types';
 import { isFutureIstMonth, isIsoMonth } from '../ist';
 import { sumInts } from '../decimal';
 import { FIELD_MESSAGES, decimalValue, intValue, valueSchemaFor } from './field-values';
-import { gridQueryShape, type GridFieldMap } from './grid';
+import { gridQueryShape, plantIdsFilterField, type GridFieldMap } from './grid';
 
 export const MONTHLY_MIS_MESSAGES = {
   monthRequired: 'Choose the month and year.',
@@ -138,6 +138,7 @@ export type MonthlyMisGridField = keyof typeof MONTHLY_MIS_GRID_FIELDS;
 const monthlyFilterShape = z.object({
   ...gridQueryShape(MONTHLY_MIS_GRID_FIELDS),
   plantId: z.uuid().optional(),
+  plantIds: plantIdsFilterField(),
   month: z
     .string()
     .refine((v) => isIsoMonth(v), MONTHLY_MIS_MESSAGES.monthInvalid)

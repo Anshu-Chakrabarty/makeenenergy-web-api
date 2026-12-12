@@ -9,6 +9,7 @@ import {
   isFutureIstMonth,
   isIsoDate,
   isIsoMonth,
+  istToday,
   lastDayOfMonth,
   monthOf,
   type IsoDate,
@@ -37,9 +38,19 @@ const pastMonth = z
   .refine((v) => !isIsoMonth(v) || !isFutureIstMonth(v), MONTHLY_MIS_MESSAGES.monthFuture)
   .optional();
 
-function oneOf(v: { date?: string | undefined; month?: string | undefined }, ctx: z.RefinementCtx) {
-  if (v.date && v.month)
+function oneOf(
+  v: {
+    date?: string | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    month?: string | undefined;
+  },
+  ctx: z.RefinementCtx,
+) {
+  if ((v.date || v.from || v.to) && v.month)
     ctx.addIssue({ code: 'custom', path: ['month'], message: INSIGHT_MESSAGES.dateOrMonth });
+  if (v.from && v.to && v.to < v.from)
+    ctx.addIssue({ code: 'custom', path: ['to'], message: 'End date must be on or after start date.' });
 }
 
 // ───────────────────────────────────────────── Dashboard (DASH-*, BTN-D1…D4)
@@ -55,7 +66,7 @@ export const DASHBOARD_MODULES = [
 export type DashboardModule = (typeof DASHBOARD_MODULES)[number];
 
 export const DASHBOARD_MODULE_LABEL: Readonly<Record<DashboardModule, string>> = {
-  ALL: 'All modules',
+  ALL: 'All Modules',
   DAILY_MIS: 'Daily MIS',
   MONTHLY_MIS: 'Monthly MIS',
   DAILY_EXCEPTIONS: 'Daily Exceptions',
@@ -95,22 +106,22 @@ export type ReviewLayout = (typeof REVIEW_LAYOUTS)[number];
 /** Columns supported by the Management Review server-side grid. */
 export const REVIEW_GRID_FIELDS = {
   plant: { kind: 'text', label: 'Plant' },
-  status: { kind: 'text', label: 'MIS status' },
-  stockGainLoss: { kind: 'number', scale: 3, label: 'Stock gain / loss (MT)' },
-  eldPct: { kind: 'number', scale: 2, label: 'Sort-out ELD %' },
-  oldPct: { kind: 'number', scale: 2, label: 'Sort-out OLD %' },
+  status: { kind: 'text', label: 'MIS Status' },
+  stockGainLoss: { kind: 'number', scale: 3, label: 'Stock Gain / Loss (MT)' },
+  eldPct: { kind: 'number', scale: 2, label: 'Sort-Out ELD %' },
+  oldPct: { kind: 'number', scale: 2, label: 'Sort-Out OLD %' },
   breakdownMinutes: { kind: 'number', scale: 0, label: 'Breakdown (min)' },
-  marketReturns: { kind: 'number', scale: 0, label: 'Market returns' },
+  marketReturns: { kind: 'number', scale: 0, label: 'Market Returns' },
   accuracyZero: { kind: 'number', scale: 2, label: 'Accuracy 0 gms %' },
-  exceptionText: { kind: 'text', label: 'Exception highlight' },
+  exceptionText: { kind: 'text', label: 'Exception Highlight' },
   exceptionStatus: {
     kind: 'enum',
     options: ['NOT_INITIATED', 'PARTIAL', 'PENDING', 'COMPLETED'],
-    label: 'Exception status',
+    label: 'Exception Status',
   },
-  lapseDay: { kind: 'number', scale: 0, label: 'Lapse days' },
-  lapseMonth: { kind: 'number', scale: 0, label: 'Lapse months' },
-  lapseYear: { kind: 'number', scale: 0, label: 'Lapse years' },
+  lapseDay: { kind: 'number', scale: 0, label: 'Lapse Days' },
+  lapseMonth: { kind: 'number', scale: 0, label: 'Lapse Months' },
+  lapseYear: { kind: 'number', scale: 0, label: 'Lapse Years' },
 } as const satisfies GridFieldMap;
 export type ReviewGridField = keyof typeof REVIEW_GRID_FIELDS;
 
@@ -118,6 +129,8 @@ const reviewPackFilterShape = z.object({
   ...gridQueryShape(REVIEW_GRID_FIELDS),
   plantId: z.uuid().optional(),
   date: pastDate,
+  from: pastDate,
+  to: pastDate,
   month: pastMonth,
 });
 
@@ -240,6 +253,41 @@ export function addMonths(month: IsoMonth, n: number): IsoMonth {
 /** The `count` months ending with `month`, oldest first (Graphs trend window, D-125). */
 export function monthsEnding(month: IsoMonth, count: number): IsoMonth[] {
   return Array.from({ length: count }, (_, i) => addMonths(month, i - count + 1));
+}
+
+/**
+ * List windows for Daily / Monthly MIS and closed exceptions: current month plus the two
+ * before it (first day of that month → today, India).
+ */
+export const LIST_WINDOW_MONTHS = 3;
+
+export function lastThreeMonthsRange(today: IsoDate = istToday()): { from: IsoDate; to: IsoDate } {
+  return {
+    from: firstDayOfMonth(addMonths(monthOf(today), -(LIST_WINDOW_MONTHS - 1))),
+    to: today,
+  };
+}
+
+/**
+ * Rolling 3-month window ending today (India): exact date 3 months ago (clamped to the
+ * target month's last day) → today.
+ */
+export function lastExactThreeMonthsRange(today: IsoDate = istToday()): {
+  from: IsoDate;
+  to: IsoDate;
+} {
+  const targetMonth = addMonths(monthOf(today), -LIST_WINDOW_MONTHS);
+  const maxDay = Number(lastDayOfMonth(targetMonth).slice(8, 10));
+  const day = Math.min(Number(today.slice(8, 10)), maxDay);
+  return {
+    from: `${targetMonth}-${String(day).padStart(2, '0')}`,
+    to: today,
+  };
+}
+
+/** Earliest month key included in the three-month Monthly MIS window. */
+export function lastThreeMonthsStartMonth(today: IsoDate = istToday()): IsoMonth {
+  return addMonths(monthOf(today), -(LIST_WINDOW_MONTHS - 1));
 }
 
 /** Graphs trend charts cover the six months up to the chosen month. */
