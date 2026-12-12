@@ -511,6 +511,8 @@ export class MonthlyMisService {
     if (field === 'plant') return row.plant.name;
     if (field === 'month') return `${formatMonthYear(row.month)} ${row.month}`;
     if (field === 'enteredBy') return row.enteredBy;
+    if (field === 'approvedBy') return row.approvedBy ?? '';
+    if (field === 'returnReason') return row.returnReason ?? '';
     return '';
   }
 
@@ -525,6 +527,12 @@ export class MonthlyMisService {
   private rowMatches(row: MonthlyMisListRow, f: GridFilter): boolean {
     const def = MONTHLY_MIS_GRID_FIELDS[f.field as MonthlyMisGridField];
     if (!def) return true;
+    if (def.kind === 'enum') {
+      const value = f.field === 'status' ? row.status : '';
+      if (f.op === 'in') return (f.values ?? []).includes(value);
+      if (f.op === 'equals') return value === (f.value ?? '');
+      return true;
+    }
     if (def.kind === 'number') {
       return gridNumberMatches(this.numberCell(row, f.field as MonthlyMisGridField), f, def.scale ?? 0);
     }
