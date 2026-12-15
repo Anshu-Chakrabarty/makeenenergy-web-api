@@ -37,7 +37,7 @@ export const MODULE_LABELS: Readonly<Record<Module, string>> = {
   MANAGEMENT_REVIEW: 'Operation Summary',
   PLANT_MASTER: 'Contracts',
   AUDIT: 'Audit',
-  LICENCES: 'Licence',
+  LICENCES: 'License',
   REVIEW_CHECK: 'Review Check',
   GRAPHS: 'Operation Analytics',
   PEOPLE: 'People',
