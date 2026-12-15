@@ -459,7 +459,8 @@ export class PeopleService {
       phone: r.phone ? maskPhone(r.phone) : null,
       aadhaar: r.aadhaarLast4 ? maskAadhaar(r.aadhaarLast4) : null,
       designation: r.designation,
-      department: r.department,
+      // Existing KEKA imports default to Facility Management (column NOT NULL DEFAULT).
+      department: r.department ?? 'FACILITY_MANAGEMENT',
       photoUrl: r.photoUrl,
       plants: r.assignments.map((a) => ({ ...a.plant, role: a.role })),
       role: r.baseRole,
