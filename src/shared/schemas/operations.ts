@@ -36,9 +36,17 @@ export const OPERATIONS_MESSAGES = {
   fyDuplicate: 'Each year can appear only once in this list.',
   headingRequired: 'Enter a heading.',
   auditNotFound: 'Audit not found.',
+  auditPlantRequired: 'Select a plant.',
+  auditTypeRequired: 'Select an audit type.',
+  auditFrequencyRequired: 'Select an audit frequency.',
   recommendationsRequired: 'Enter the total number of recommendations.',
+  recommendationsWhole: 'Enter a whole number of recommendations.',
+  recommendationsNonnegative: 'The total number of recommendations cannot be negative.',
+  recommendationsTooLarge: 'Enter 100,000 or fewer recommendations.',
   startRequired: 'Enter the start date (dd-mm-yyyy).',
+  startInvalid: 'Enter a valid start date (dd-mm-yyyy).',
   endRequired: 'Enter the end date (dd-mm-yyyy).',
+  endInvalid: 'Enter a valid end date (dd-mm-yyyy).',
   endBeforeStart: 'The end date cannot be before the start date.',
   revisedBeforeTarget: 'The revised target date cannot be before the target date.',
   observationNotFound: 'This observation no longer exists. Reload the audit.',
@@ -54,12 +62,12 @@ export const OPERATIONS_MESSAGES = {
 } as const;
 
 const required = (message: string) => z.string({ error: message }).trim().min(1, message);
-const isoDate = (message: string) =>
+const isoDate = (message: string, invalidMessage: string = FIELD_MESSAGES.dateInvalid) =>
   z
     .string({ error: message })
     .trim()
     .min(1, message)
-    .refine((v) => isIsoDate(v), FIELD_MESSAGES.dateInvalid);
+    .refine((v) => isIsoDate(v), invalidMessage);
 const optionalDate = () =>
   z
     .string()
@@ -232,17 +240,17 @@ function checkDates(
 export const auditSaveSchema = z
   .object({
     version: z.number().int().min(1).optional(),
-    plantId: z.uuid({ error: FIELD_MESSAGES.plantRequired }),
-    auditType: z.enum(AUDIT_TYPES, { error: FIELD_MESSAGES.option }),
-    frequency: z.enum(AUDIT_FREQUENCIES, { error: FIELD_MESSAGES.option }),
+    plantId: z.uuid({ error: OPERATIONS_MESSAGES.auditPlantRequired }),
+    auditType: z.enum(AUDIT_TYPES, { error: OPERATIONS_MESSAGES.auditTypeRequired }),
+    frequency: z.enum(AUDIT_FREQUENCIES, { error: OPERATIONS_MESSAGES.auditFrequencyRequired }),
     fy: fy().refine((v) => financialYearOptions().includes(v), OPERATIONS_MESSAGES.fyInvalid),
     totalRecommendations: z.coerce
       .number({ error: OPERATIONS_MESSAGES.recommendationsRequired })
-      .int(FIELD_MESSAGES.whole)
-      .min(0, FIELD_MESSAGES.negative)
-      .max(100_000, FIELD_MESSAGES.tooLarge),
-    startDate: isoDate(OPERATIONS_MESSAGES.startRequired),
-    endDate: isoDate(OPERATIONS_MESSAGES.endRequired),
+      .int(OPERATIONS_MESSAGES.recommendationsWhole)
+      .min(0, OPERATIONS_MESSAGES.recommendationsNonnegative)
+      .max(100_000, OPERATIONS_MESSAGES.recommendationsTooLarge),
+    startDate: isoDate(OPERATIONS_MESSAGES.startRequired, OPERATIONS_MESSAGES.startInvalid),
+    endDate: isoDate(OPERATIONS_MESSAGES.endRequired, OPERATIONS_MESSAGES.endInvalid),
     observations: z.array(observationSchema).max(500).default([]),
   })
   .superRefine((v, ctx) => {
@@ -294,7 +302,7 @@ export const auditExportSchema = auditQuerySchema
 export const licenceSaveSchema = z
   .object({
     version: z.number().int().min(1).optional(),
-    plantId: z.uuid({ error: FIELD_MESSAGES.plantRequired }),
+    plantId: z.uuid({ error: OPERATIONS_MESSAGES.auditPlantRequired }),
     licenceType: z.enum(LICENCE_TYPES, { error: FIELD_MESSAGES.option }),
     itemId: z.uuid({ error: OPERATIONS_MESSAGES.itemRequired }),
     docRef: textValue(80),
