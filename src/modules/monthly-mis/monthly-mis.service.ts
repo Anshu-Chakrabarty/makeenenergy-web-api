@@ -474,6 +474,14 @@ export class MonthlyMisService {
     return { rows, total: rows.length };
   }
 
+  /** Draft → Pending → Approved → Returned, then newer month, then plant A–Z. */
+  private static readonly STATUS_RANK: Readonly<Record<ReportStatus, number>> = {
+    DRAFT: 0,
+    PENDING: 1,
+    APPROVED: 2,
+    RETURNED: 3,
+  };
+
   /** Column filters, search and sort on the rows already built for the table. */
   private narrow(rows: MonthlyMisListRow[], f: MonthlyMisFilter): MonthlyMisListRow[] {
     const q = f.q?.trim().toLowerCase();
@@ -481,7 +489,18 @@ export class MonthlyMisService {
       if (q && !this.searchText(row).includes(q)) return false;
       return (f.filters ?? []).every((filter) => this.rowMatches(row, filter));
     });
-    return f.sort ? this.sorted(matched, f.sort) : matched;
+    return f.sort ? this.sorted(matched, f.sort) : this.defaultSorted(matched);
+  }
+
+  private defaultSorted(rows: MonthlyMisListRow[]): MonthlyMisListRow[] {
+    const rank = MonthlyMisService.STATUS_RANK;
+    return [...rows].sort((a, b) => {
+      const byStatus = (rank[a.status] ?? 9) - (rank[b.status] ?? 9);
+      if (byStatus !== 0) return byStatus;
+      const byMonth = b.month.localeCompare(a.month);
+      if (byMonth !== 0) return byMonth;
+      return a.plant.name.localeCompare(b.plant.name);
+    });
   }
 
   private searchText(row: MonthlyMisListRow): string {
@@ -559,7 +578,11 @@ export class MonthlyMisService {
     const field = sort.field as MonthlyMisGridField;
     const def = MONTHLY_MIS_GRID_FIELDS[field];
     const dir = sort.dir === 'asc' ? 1 : -1;
+    const rank = MonthlyMisService.STATUS_RANK;
     return [...rows].sort((a, b) => {
+      if (field === 'status') {
+        return ((rank[a.status] ?? 9) - (rank[b.status] ?? 9)) * dir;
+      }
       if (def.kind === 'number') {
         return compareNullableDecimal(
           this.numberCell(a, field),
