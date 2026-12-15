@@ -382,10 +382,18 @@ const ITEMS: Record<LicenceType, readonly string[]> = {
 };
 
 const FREQ_DAYS: Record<RenewalFrequency, number> = {
+  DAILY: 1,
+  WEEKLY: 7,
+  BI_WEEKLY: 14,
   MONTHLY: 30,
   QUARTERLY: 91,
+  FOUR_MONTHS: 120,
   HALF_YEARLY: 182,
   YEARLY: 365,
+  YEARS_2: 730,
+  YEARS_3: 1095,
+  YEARS_4: 1460,
+  YEARS_5: 1825,
   NA: 0,
 };
 const DEFAULT_FREQ: Record<string, RenewalFrequency> = {
