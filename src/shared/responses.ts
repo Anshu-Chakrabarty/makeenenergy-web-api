@@ -9,6 +9,7 @@ import type { Action, Capability, Module, ModuleSetting } from './access';
 import type {
   AuditFrequency,
   AuditType,
+  Department,
   EquipmentType,
   ExceptionStatus,
   LicenceCategory,
@@ -116,6 +117,7 @@ export interface PersonRow {
   /** Masked (SEC-12). */
   aadhaar: string | null;
   designation: string;
+  department: Department;
   photoUrl: string | null;
   plants: { id: string; name: string; code: string; role: RoleRef }[];
   /** Base role (non-plant screens, D-11). */

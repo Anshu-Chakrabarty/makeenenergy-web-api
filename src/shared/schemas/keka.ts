@@ -2,6 +2,7 @@
 // Edit both copies together; CI (contract.yml) fails if they differ. See DECISIONS D-49.
 
 import { z } from 'zod';
+import { DEPARTMENTS, type Department } from '../enums';
 import { emailSchema } from './auth';
 
 /**
@@ -16,11 +17,29 @@ export const KEKA_COLUMNS = [
   { key: 'aadhaar', header: 'Aadhaar', aliases: ['aadhaar', 'aadhaarno', 'aadhaarnumber'] },
   { key: 'designation', header: 'Designation', aliases: ['designation', 'jobtitle'] },
   {
+    key: 'department',
+    header: 'Department',
+    aliases: ['department', 'dept', 'businessunit', 'division'],
+  },
+  {
     key: 'workingStatus',
     header: 'Working / Resigned',
     aliases: ['workingresigned', 'workingstatus', 'status'],
   },
 ] as const;
+
+/** Map a KEKA department label to the portal department enum. Missing → Facility Management. */
+export function parseDepartment(raw: string | undefined | null): Department {
+  if (raw === undefined || raw === null || raw.trim() === '') return 'FACILITY_MANAGEMENT';
+  const n = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (n.includes('helpdesk') || n === 'hd') return 'HELPDESK';
+  if (n.includes('service')) return 'SERVICE_MANAGEMENT';
+  if (n.includes('facility') || n === 'fm' || n.includes('facilitymanagement')) {
+    return 'FACILITY_MANAGEMENT';
+  }
+  const exact = DEPARTMENTS.find((d) => d.toLowerCase().replace(/_/g, '') === n);
+  return exact ?? 'FACILITY_MANAGEMENT';
+}
 export type KekaColumnKey = (typeof KEKA_COLUMNS)[number]['key'];
 export type KekaRawRow = Partial<Record<KekaColumnKey, string>>;
 
@@ -41,6 +60,8 @@ export const KEKA_MESSAGES = {
   phoneInvalid: 'Phone must be a 10-digit Indian mobile number.',
   aadhaarInvalid: 'Aadhaar must be a valid 12-digit number.',
   designationRequired: 'Designation is missing.',
+  departmentInvalid:
+    'Department must be Facility Management, Service Management, or Helpdesk.',
   statusInvalid: 'Working / Resigned must be “Working” or “Resigned”.',
   duplicateCode: 'This employee code appears more than once in the file.',
   duplicateEmail: 'This email appears more than once in the file.',
@@ -152,6 +173,15 @@ export const kekaRowSchema = z.object({
     .min(1, KEKA_MESSAGES.designationRequired)
     .max(120)
     .transform((v) => v.replace(/\s+/g, ' ')),
+  department: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .trim()
+      .max(120)
+      .optional()
+      .transform((v) => parseDepartment(v)),
+  ),
   workingStatus: z
     .string({ error: KEKA_MESSAGES.statusInvalid })
     .trim()

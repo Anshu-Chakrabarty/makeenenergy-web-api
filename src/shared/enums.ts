@@ -38,6 +38,20 @@ export type WorkingStatus = (typeof WORKING_STATUSES)[number];
 export const LOGIN_STATUSES = ['ACTIVE', 'INACTIVE'] as const;
 export type LoginStatus = (typeof LOGIN_STATUSES)[number];
 
+/** KEKA departments shown on Employee Directory. */
+export const DEPARTMENTS = [
+  'FACILITY_MANAGEMENT',
+  'SERVICE_MANAGEMENT',
+  'HELPDESK',
+] as const;
+export type Department = (typeof DEPARTMENTS)[number];
+
+export const DEPARTMENT_LABEL: Record<Department, string> = {
+  FACILITY_MANAGEMENT: 'Facility Management',
+  SERVICE_MANAGEMENT: 'Service Management',
+  HELPDESK: 'Helpdesk',
+};
+
 export const PLANT_STATUSES = ['NEW', 'WORKING'] as const;
 export type PlantStatus = (typeof PLANT_STATUSES)[number];
 

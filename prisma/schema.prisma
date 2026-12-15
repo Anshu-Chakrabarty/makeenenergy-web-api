@@ -26,6 +26,13 @@ enum LoginStatus {
   INACTIVE
 }
 
+/// KEKA department used on Employee Directory filters (Facility / Service / Helpdesk).
+enum Department {
+  FACILITY_MANAGEMENT
+  SERVICE_MANAGEMENT
+  HELPDESK
+}
+
 enum Module {
   DASHBOARD
   DAILY_MIS
@@ -266,6 +273,8 @@ model User {
   aadhaarKeyId    String?       @map("aadhaar_key_id") @db.VarChar(32)
   aadhaarLast4    String?       @map("aadhaar_last4") @db.Char(4)
   designation     String        @db.Citext
+  /// KEKA department (Facility Management / Service Management / Helpdesk).
+  department      Department    @default(FACILITY_MANAGEMENT)
   photoUrl        String?       @map("photo_url") @db.VarChar(500)
   workingStatus   WorkingStatus @default(WORKING) @map("working_status")
   loginStatus     LoginStatus   @default(INACTIVE) @map("login_status")
@@ -292,6 +301,7 @@ model User {
 
   @@index([loginStatus, workingStatus])
   @@index([designation])
+  @@index([department])
   @@map("users")
 }
 

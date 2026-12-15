@@ -59,6 +59,7 @@ interface Existing {
   aadhaarEnc: Uint8Array | null;
   aadhaarKeyId: string | null;
   designation: string;
+  department: 'FACILITY_MANAGEMENT' | 'SERVICE_MANAGEMENT' | 'HELPDESK';
   workingStatus: 'WORKING' | 'RESIGNED';
   loginStatus: 'ACTIVE' | 'INACTIVE';
   baseRoleId: string | null;
@@ -251,6 +252,7 @@ export class KekaImportService {
         aadhaarEnc: true,
         aadhaarKeyId: true,
         designation: true,
+        department: true,
         workingStatus: true,
         loginStatus: true,
         baseRoleId: true,
@@ -291,6 +293,7 @@ export class KekaImportService {
       if ((e.phone ?? null) !== (row.phone ?? null)) changes.push(LABEL.phone);
       if (aadhaarChanged) changes.push(LABEL.aadhaar);
       if (e.designation !== row.designation) changes.push(LABEL.designation);
+      if (e.department !== row.department) changes.push(LABEL.department);
       if (e.workingStatus !== row.workingStatus) changes.push(LABEL.workingStatus);
       p.result.changes = changes;
       p.result.outcome = changes.length === 0 ? 'UNCHANGED' : 'UPDATE';
@@ -360,6 +363,7 @@ export class KekaImportService {
           phone: row.phone ?? null,
           ...this.aadhaarFields(row.aadhaar),
           designation: row.designation,
+          department: row.department,
           workingStatus: row.workingStatus,
           loginStatus: 'INACTIVE' as const,
           mustSetPassword: true,
@@ -391,6 +395,7 @@ export class KekaImportService {
         email: row.email,
         phone: row.phone ?? null,
         designation: row.designation,
+        department: row.department,
         workingStatus: row.workingStatus,
         kekaSyncedAt: now,
         ...(p.aadhaarChanged ? this.aadhaarFields(row.aadhaar) : {}),
@@ -419,6 +424,7 @@ export class KekaImportService {
         before: {
           name: e.name,
           designation: e.designation,
+          department: e.department,
           workingStatus: e.workingStatus,
           phone: e.phone ? maskPhone(e.phone) : null,
         },
@@ -427,6 +433,7 @@ export class KekaImportService {
           changes: p.result.changes,
           name: row.name,
           designation: row.designation,
+          department: row.department,
           workingStatus: row.workingStatus,
           phone: row.phone ? maskPhone(row.phone) : null,
           ...(p.aadhaarChanged && row.aadhaar

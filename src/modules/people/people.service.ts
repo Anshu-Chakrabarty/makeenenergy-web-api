@@ -37,6 +37,7 @@ const personSelect = {
   phone: true,
   aadhaarLast4: true,
   designation: true,
+  department: true,
   photoUrl: true,
   loginStatus: true,
   workingStatus: true,
@@ -82,6 +83,7 @@ const DEFAULT_ORDER: readonly Prisma.UserOrderByWithRelationInput[] = [
 const GRID_COLUMNS: GridColumnMap = {
   name: { path: ['name'] },
   designation: { path: ['designation'] },
+  department: { path: ['department'] },
   employeeCode: { path: ['employeeCode'] },
   email: { path: ['email'] },
   loginStatus: { path: ['loginStatus'] },
@@ -328,6 +330,7 @@ export class PeopleService {
         base,
         query.loginStatus ? { loginStatus: query.loginStatus } : {},
         query.workingStatus ? { workingStatus: query.workingStatus } : {},
+        query.departments ? { department: { in: query.departments } } : {},
         ...(gridWhere(statusFilters, PEOPLE_GRID_FIELDS, GRID_COLUMNS) as Prisma.UserWhereInput[]),
       ],
     };
@@ -456,6 +459,7 @@ export class PeopleService {
       phone: r.phone ? maskPhone(r.phone) : null,
       aadhaar: r.aadhaarLast4 ? maskAadhaar(r.aadhaarLast4) : null,
       designation: r.designation,
+      department: r.department,
       photoUrl: r.photoUrl,
       plants: r.assignments.map((a) => ({ ...a.plant, role: a.role })),
       role: r.baseRole,
