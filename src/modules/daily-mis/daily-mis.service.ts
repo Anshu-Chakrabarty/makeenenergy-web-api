@@ -134,6 +134,14 @@ const DEFAULT_ORDER: readonly Prisma.DailyMisOrderByWithRelationInput[] = [
   { createdAt: 'desc' },
 ];
 
+/** Status order for the Daily MIS table (Draft → Pending → Returned → Approved). */
+const STATUS_SORT_RANK: Record<ReportStatus, number> = {
+  DRAFT: 0,
+  PENDING: 1,
+  RETURNED: 2,
+  APPROVED: 3,
+};
+
 /**
  * Grid fields stored as columns. `bottlingDespatches` is derived (F11 + F13), so its filter and
  * sort run in memory over the same `where` (bounded by the 366-day window, D-131).
@@ -273,6 +281,20 @@ export class DailyMisService {
     };
   }
 
+  /** Fetch `listSelect` rows preserving the caller's ordered `ids` slice. */
+  private async fetchOrderedByIds(tx: Tx, ids: readonly string[]): Promise<ListRecord[]> {
+    if (ids.length === 0) return [];
+    const records = await tx.dailyMis.findMany({
+      where: { id: { in: [...ids] } },
+      select: listSelect,
+    });
+    const byId = new Map(records.map((r) => [r.id, r]));
+    return ids.flatMap((id) => {
+      const r = byId.get(id);
+      return r ? [r] : [];
+    });
+  }
+
   /** Rows of the filter in the grid's order; `take` undefined = all (download). */
   private async ordered(
     tx: Tx,
@@ -281,12 +303,26 @@ export class DailyMisService {
     skip: number,
     take: number | undefined,
   ): Promise<ListRecord[]> {
+    if (sort === undefined || sort.field === 'status') {
+      const dir = sort?.dir === 'desc' ? -1 : 1;
+      const all = await tx.dailyMis.findMany({
+        where,
+        select: { id: true, status: true },
+        orderBy: [...DEFAULT_ORDER],
+      });
+      const ids = all
+        .sort((a, b) => (STATUS_SORT_RANK[a.status] - STATUS_SORT_RANK[b.status]) * dir)
+        .slice(skip, take === undefined ? undefined : skip + take)
+        .map((r) => r.id);
+      return this.fetchOrderedByIds(tx, ids);
+    }
+
     const orderBy = gridOrderBy(sort, GRID_COLUMNS, DEFAULT_ORDER);
-    if (orderBy !== null || sort === undefined) {
+    if (orderBy !== null) {
       return tx.dailyMis.findMany({
         where,
         select: listSelect,
-        orderBy: orderBy ?? [...DEFAULT_ORDER],
+        orderBy,
         skip,
         ...(take === undefined ? {} : { take }),
       });
@@ -302,15 +338,7 @@ export class DailyMisService {
       .sort((a, b) => compareNullableDecimal(a.v, b.v, 3, sort.dir))
       .slice(skip, take === undefined ? undefined : skip + take)
       .map((r) => r.id);
-    const records = await tx.dailyMis.findMany({
-      where: { id: { in: ids } },
-      select: listSelect,
-    });
-    const byId = new Map(records.map((r) => [r.id, r]));
-    return ids.flatMap((id) => {
-      const r = byId.get(id);
-      return r ? [r] : [];
-    });
+    return this.fetchOrderedByIds(tx, ids);
   }
 
   private async names(tx: Tx, ids: readonly (string | null)[]): Promise<Map<string, string>> {

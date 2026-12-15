@@ -73,7 +73,21 @@ export const LICENCE_TYPES_BY_CATEGORY: Readonly<Record<LicenceCategory, readonl
     INTERNAL: ['ELECTRICAL_CALIBRATION', 'MAINTENANCE_CALIBRATION'],
   };
 
-export const RENEWAL_FREQUENCIES = ['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY', 'NA'] as const;
+export const RENEWAL_FREQUENCIES = [
+  'DAILY',
+  'WEEKLY',
+  'BI_WEEKLY',
+  'MONTHLY',
+  'QUARTERLY',
+  'FOUR_MONTHS',
+  'HALF_YEARLY',
+  'YEARLY',
+  'YEARS_2',
+  'YEARS_3',
+  'YEARS_4',
+  'YEARS_5',
+  'NA',
+] as const;
 export type RenewalFrequency = (typeof RENEWAL_FREQUENCIES)[number];
 
 export const OTP_CHANNELS = ['SMS', 'EMAIL'] as const;

@@ -185,10 +185,18 @@ enum LicenceType {
 }
 
 enum RenewalFrequency {
+  DAILY
+  WEEKLY
+  BI_WEEKLY
   MONTHLY
   QUARTERLY
+  FOUR_MONTHS
   HALF_YEARLY
   YEARLY
+  YEARS_2
+  YEARS_3
+  YEARS_4
+  YEARS_5
   NA
 }
 

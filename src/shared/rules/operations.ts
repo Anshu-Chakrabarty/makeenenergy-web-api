@@ -26,10 +26,18 @@ export const LICENCE_TYPE_LABEL: Readonly<Record<LicenceType, string>> = {
 };
 
 export const RENEWAL_FREQUENCY_LABEL: Readonly<Record<RenewalFrequency, string>> = {
-  MONTHLY: 'monthly',
-  QUARTERLY: 'quarterly',
-  HALF_YEARLY: 'half yearly',
-  YEARLY: 'yearly',
+  DAILY: 'Daily',
+  WEEKLY: 'Weekly',
+  BI_WEEKLY: 'Bi-Weekly',
+  MONTHLY: 'Monthly',
+  QUARTERLY: 'Quarterly',
+  FOUR_MONTHS: 'Four Months',
+  HALF_YEARLY: 'Half Yearly',
+  YEARLY: 'Yearly',
+  YEARS_2: '2 Years',
+  YEARS_3: '3 Years',
+  YEARS_4: '4 Years',
+  YEARS_5: '5 Years',
   NA: 'NA',
 };
 
