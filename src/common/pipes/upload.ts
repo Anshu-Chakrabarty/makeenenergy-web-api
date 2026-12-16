@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { ApiBodyOptions } from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
 import { AppError, ErrorCode } from '../errors/app-error';
 import { UPLOAD_MAX_BYTES } from '../../modules/attachments/file-type';
 import type { IncomingFile } from '../../modules/attachments/attachments.service';
@@ -8,6 +9,7 @@ import type { IncomingFile } from '../../modules/attachments/attachments.service
 /** Multipart `file` field, ≤ 10 MB, one file (record uploads). */
 export const SingleUpload = () =>
   FileInterceptor('file', {
+    storage: memoryStorage(),
     limits: { fileSize: UPLOAD_MAX_BYTES, files: 1, fields: 2, parts: 3 },
   });
 

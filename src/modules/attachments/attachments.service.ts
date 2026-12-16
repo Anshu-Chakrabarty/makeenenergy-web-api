@@ -99,17 +99,28 @@ export class AttachmentsService {
     message: string,
     allowed?: readonly UploadMime[],
   ): Promise<string> {
-    if (file.size === 0 || file.size > UPLOAD_MAX_BYTES || file.buffer.length !== file.size)
+    const buffer = file.buffer;
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
       throw this.badFile(message);
-    const mime = detectUploadType(file.buffer);
+    }
+    // Prefer the real buffer length when the multipart size header is missing/wrong
+    // (e.g. after a proxy rewrote Content-Length).
+    const size = buffer.length;
+    if (size > UPLOAD_MAX_BYTES) throw this.badFile(message);
+    if (file.size > 0 && file.size !== size) {
+      this.log.warn(
+        `Upload size header ${String(file.size)} !== buffer ${String(size)}; using buffer length.`,
+      );
+    }
+    const mime = detectUploadType(buffer);
     if (!mime || (allowed && !allowed.includes(mime))) throw this.badFile(message);
-    const scan = await this.scanner.scan(file.buffer);
+    const scan = await this.scanner.scan(buffer);
     if (scan === 'INFECTED') throw this.badFile('This file failed the virus check.');
     const id = randomUUID();
     const key = `${OWNER_PREFIX[owner.type]}/${id}`;
     const fileName = safeFileName(file.originalname, mime);
-    const sha256 = createHash('sha256').update(file.buffer).digest('hex');
-    await this.store.put(key, file.buffer, mime);
+    const sha256 = createHash('sha256').update(buffer).digest('hex');
+    await this.store.put(key, buffer, mime);
     try {
       await tx.attachment.create({
         data: {
@@ -120,7 +131,7 @@ export class AttachmentsService {
           storageKey: key,
           fileName,
           mimeType: mime,
-          sizeBytes: file.size,
+          sizeBytes: size,
           sha256,
           scanStatus: scan,
           uploadedById: actorId,

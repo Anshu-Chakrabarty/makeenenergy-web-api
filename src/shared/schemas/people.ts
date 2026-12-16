@@ -58,16 +58,16 @@ const pageSize = z.coerce.number().int().min(1).max(200).default(50);
  * Phone and Aadhaar remain un-sortable and filter only on masked values in the service (SEC-12).
  */
 export const PEOPLE_GRID_FIELDS = {
-  name: { kind: 'text', label: 'Employee name' },
+  name: { kind: 'text', label: 'Name' },
   plant: { kind: 'text', label: 'Plant' },
   role: { kind: 'text', label: 'Role' },
   department: { kind: 'enum', options: DEPARTMENTS, label: 'Department' },
-  designation: { kind: 'text', label: 'Designation (KEKA)' },
+  designation: { kind: 'text', label: 'Designation' },
   employeeCode: { kind: 'text', label: 'Employee code' },
   email: { kind: 'text', label: 'Email' },
   phone: { kind: 'text', label: 'Phone', sortable: false },
   aadhaar: { kind: 'text', label: 'Aadhaar no', sortable: false },
-  loginStatus: { kind: 'enum', options: LOGIN_STATUSES, label: 'Login' },
+  loginStatus: { kind: 'enum', options: LOGIN_STATUSES, label: 'Status' },
   workingStatus: { kind: 'enum', options: WORKING_STATUSES, label: 'Working / Resigned' },
   lastLoginAt: { kind: 'date', instant: true, label: 'Last Logged In (IST)' },
 } as const satisfies GridFieldMap;
