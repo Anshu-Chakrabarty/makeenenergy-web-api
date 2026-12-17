@@ -58,6 +58,8 @@ export const OPERATIONS_MESSAGES = {
   itemWrongType: 'This title / item does not belong to the chosen license type.',
   remindRequired: 'Enter the number of days (0 or more).',
   remindUsersRequired: 'Select at least one person to remind.',
+  dueRemindRequired: 'Enter the Due remind-before days (0–3650).',
+  expiredVisibleRequired: 'Enter how many days Expired rows stay visible (0–3650).',
   stale: 'Someone else saved this record. Reload it and try again.',
   fileType: 'Upload a PDF, JPG, PNG or XLSX file of at most 10 MB.',
   imageType: 'Upload a JPG or PNG image of at most 10 MB.',
@@ -396,6 +398,21 @@ export const licenceExportSchema = licenceQuerySchema
   .extend({ format: z.enum(['xlsx', 'pdf']) });
 
 export const remindOptionsQuerySchema = z.object({ plantId: z.uuid() });
+
+/** Admin settings for License Due window and Expired row visibility. */
+export const licenceSettingSchema = z.object({
+  dueRemindBeforeDays: z.coerce
+    .number({ error: OPERATIONS_MESSAGES.dueRemindRequired })
+    .int(OPERATIONS_MESSAGES.dueRemindRequired)
+    .min(0, OPERATIONS_MESSAGES.dueRemindRequired)
+    .max(3650, FIELD_MESSAGES.atMost(3650)),
+  expiredVisibleDays: z.coerce
+    .number({ error: OPERATIONS_MESSAGES.expiredVisibleRequired })
+    .int(OPERATIONS_MESSAGES.expiredVisibleRequired)
+    .min(0, OPERATIONS_MESSAGES.expiredVisibleRequired)
+    .max(3650, FIELD_MESSAGES.atMost(3650)),
+});
+export type LicenceSetting = z.infer<typeof licenceSettingSchema>;
 
 // ───────────────────────────────────────────── Review Check (RC-1…RC-3)
 

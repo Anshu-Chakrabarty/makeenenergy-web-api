@@ -11,14 +11,17 @@ import type { RequestContext } from '../../common/security/request-context';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService, type Tx } from '../../prisma/prisma.service';
 import {
+  DEFAULT_LICENCE_SETTINGS,
   INTERNAL_TESTING_LICENCE_TYPES,
   LICENCE_STATUS_LABEL,
   LICENCE_STATUS_RANK,
   LICENCE_TYPE_LABEL,
   OPERATIONS_MESSAGES,
   RENEWAL_FREQUENCY_LABEL,
+  isLicenceExpiredVisible,
   istToday,
   licenceCategoryOf,
+  licenceSettingSchema,
   licenceStatus,
   type GridFilter,
   type GridSort,
@@ -30,6 +33,7 @@ import {
   type LicenceQuery,
   type LicenceRow,
   type LicenceSaveInput,
+  type LicenceSetting,
   type LicenceType,
   type PersonOption,
   type PersonRef,
@@ -43,6 +47,7 @@ import {
 import { AuditAction, AuditLogService } from '../audit-log/audit-log.service';
 
 const MODULE = 'LICENCES' as const;
+const LICENCE_SETTING_KEY = 'licences.settings';
 const NEED = {
   view: { module: MODULE, capability: 'VIEW' },
   submit: { module: MODULE, capability: 'SUBMIT' },
@@ -231,6 +236,53 @@ export class LicencesService {
     return this.prisma.runAs({ userId: access.userId, isAdmin: access.isAdmin }, fn);
   }
 
+  private async readSettings(tx: Tx): Promise<LicenceSetting> {
+    const s = await tx.appSetting.findUnique({ where: { key: LICENCE_SETTING_KEY } });
+    const parsed = licenceSettingSchema.safeParse(s?.value);
+    return parsed.success
+      ? parsed.data
+      : {
+          dueRemindBeforeDays: DEFAULT_LICENCE_SETTINGS.dueRemindBeforeDays,
+          expiredVisibleDays: DEFAULT_LICENCE_SETTINGS.expiredVisibleDays,
+        };
+  }
+
+  async settings(access: ResolvedAccess): Promise<LicenceSetting> {
+    return this.asActor(access, (tx) => this.readSettings(tx));
+  }
+
+  async setSettings(
+    access: ResolvedAccess,
+    input: LicenceSetting,
+    ctx: RequestContext,
+  ): Promise<LicenceSetting> {
+    return this.asActor(access, async (tx) => {
+      const before = await this.readSettings(tx);
+      const value = {
+        dueRemindBeforeDays: input.dueRemindBeforeDays,
+        expiredVisibleDays: input.expiredVisibleDays,
+      };
+      await tx.appSetting.upsert({
+        where: { key: LICENCE_SETTING_KEY },
+        create: { key: LICENCE_SETTING_KEY, value, updatedById: access.userId },
+        update: { value, updatedById: access.userId },
+      });
+      await this.audit.record(
+        {
+          action: AuditAction.UPDATE,
+          entity: 'app_setting',
+          entityId: LICENCE_SETTING_KEY,
+          actorId: access.userId,
+          before: { ...before },
+          after: value,
+          ctx,
+        },
+        tx,
+      );
+      return value;
+    });
+  }
+
   /** Title / item dropdown for a licence type (item master, D-26). */
   async items(access: ResolvedAccess, type?: LicenceType): Promise<LicenceItemOption[]> {
     return this.asActor(access, async (tx) =>
@@ -281,12 +333,15 @@ export class LicencesService {
       select: licenceSelect,
     });
     const today = istToday();
+    const settings = await this.readSettings(tx);
     const all = records.map((r) => toLicenceRow(r, today));
     const nonStatusFilters = f.filters.filter((x) => x.field !== 'status');
     const withoutStatus = all.filter(
       (r) =>
         (!f.q || matchesSearch(r, f.q)) &&
-        nonStatusFilters.every((flt) => matchesGridFilter(r, flt)),
+        nonStatusFilters.every((flt) => matchesGridFilter(r, flt)) &&
+        (r.status !== 'EXPIRED' ||
+          isLicenceExpiredVisible(r.endDate, today, settings.expiredVisibleDays)),
     );
     const n = (s: LicenceRow['status']): number =>
       withoutStatus.filter((r) => r.status === s).length;
