@@ -18,6 +18,7 @@ import { financialYearOf, isIsoDate, istToday } from '../ist';
 import { CHECK_STATUSES, LICENCE_STATUSES, OBSERVATION_URGENCIES } from '../rules/operations';
 import { FIELD_MESSAGES, decimalValue, intValue, textValue } from './field-values';
 import { gridQueryShape, type GridFieldMap } from './grid';
+import { lastExactThreeMonthsRange } from './insights';
 
 export const OPERATIONS_MESSAGES = {
   plantNameRequired: 'Enter the plant name.',
@@ -48,6 +49,7 @@ export const OPERATIONS_MESSAGES = {
   endRequired: 'Enter the end date (dd-mm-yyyy).',
   endInvalid: 'Enter a valid end date (dd-mm-yyyy).',
   endBeforeStart: 'The end date cannot be before the start date.',
+  dateOutsideWindow: 'Choose a date within the last 3 months, up to today.',
   revisedBeforeTarget: 'The revised target date cannot be before the target date.',
   observationNotFound: 'This observation no longer exists. Reload the audit.',
   licenceNotFound: 'License not found.',
@@ -255,6 +257,25 @@ export const auditSaveSchema = z
   })
   .superRefine((v, ctx) => {
     checkDates(v, ctx);
+    // New audits only (no version): Start/End must sit in the last-3-months window through today.
+    // Existing audits keep their historical dates so edits do not break.
+    if (v.version === undefined) {
+      const window = lastExactThreeMonthsRange();
+      if (v.startDate < window.from || v.startDate > window.to) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['startDate'],
+          message: OPERATIONS_MESSAGES.dateOutsideWindow,
+        });
+      }
+      if (v.endDate < window.from || v.endDate > window.to) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['endDate'],
+          message: OPERATIONS_MESSAGES.dateOutsideWindow,
+        });
+      }
+    }
     v.observations.forEach((o, i) => {
       if (o.targetDate && o.revisedTargetDate && o.revisedTargetDate < o.targetDate)
         ctx.addIssue({
