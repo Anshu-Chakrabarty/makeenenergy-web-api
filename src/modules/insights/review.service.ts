@@ -306,7 +306,8 @@ export class ReviewService {
 
   /**
    * Open Review pack / Review graph on a day that already has Approved Daily MIS.
-   * Prefer yesterday when it has Approved rows; otherwise the newest Approved day.
+   * Prefer yesterday when it has Approved rows; otherwise the newest Approved day
+   * on or before yesterday (never a future report date).
    */
   async preferred(
     access: ResolvedAccess,
@@ -316,6 +317,7 @@ export class ReviewService {
     return this.asActor(access, async (tx) => {
       const plantClause = scope.all ? {} : { plantId: { in: scope.plantIds } };
       const yesterday = this.defaultDate();
+      const thisMonth = monthOf(istToday());
       const [yesterdayCount, latestDaily, latestMonthly] = await Promise.all([
         tx.dailyMis.count({
           where: {
@@ -325,12 +327,20 @@ export class ReviewService {
           },
         }),
         tx.dailyMis.findFirst({
-          where: { ...plantClause, status: 'APPROVED' },
+          where: {
+            ...plantClause,
+            status: 'APPROVED',
+            reportDate: { lte: dayOf(yesterday) },
+          },
           orderBy: { reportDate: 'desc' },
           select: { reportDate: true },
         }),
         tx.monthlyMis.findFirst({
-          where: { ...plantClause, status: 'APPROVED' },
+          where: {
+            ...plantClause,
+            status: 'APPROVED',
+            month: { lte: dayOf(`${thisMonth}-01`) },
+          },
           orderBy: { month: 'desc' },
           select: { month: true },
         }),
