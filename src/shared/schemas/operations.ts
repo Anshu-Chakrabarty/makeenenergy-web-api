@@ -275,6 +275,17 @@ export const auditSaveSchema = z
           message: OPERATIONS_MESSAGES.dateOutsideWindow,
         });
       }
+      const allowedFy = new Set([
+        financialYearOf(window.from),
+        financialYearOf(window.to),
+      ]);
+      if (!allowedFy.has(v.fy)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['fy'],
+          message: OPERATIONS_MESSAGES.fyInvalid,
+        });
+      }
     }
     v.observations.forEach((o, i) => {
       if (o.targetDate && o.revisedTargetDate && o.revisedTargetDate < o.targetDate)
