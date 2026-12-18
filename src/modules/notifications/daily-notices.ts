@@ -10,6 +10,7 @@ import {
   observationUrgency,
   type DailyNoticeRun,
 } from '../../shared';
+import { adminUserIds } from './event-audience';
 import { NotificationsService } from './notifications.service';
 
 /** The system acts as Admin for scheduled work (it must see every plant). */
@@ -57,18 +58,7 @@ export class DailyNoticesJob {
   }
 
   private async adminIds(tx: Tx): Promise<string[]> {
-    const rows = await tx.user.findMany({
-      where: {
-        loginStatus: 'ACTIVE',
-        workingStatus: 'WORKING',
-        OR: [
-          { baseRole: { isAdmin: true } },
-          { assignments: { some: { role: { isAdmin: true } } } },
-        ],
-      },
-      select: { id: true },
-    });
-    return rows.map((u) => u.id);
+    return adminUserIds(tx);
   }
 
   private async licences(tx: Tx, today: string, result: DailyNoticeRun): Promise<void> {
@@ -97,7 +87,8 @@ export class DailyNoticesJob {
       kind: string;
       status: 'DUE' | 'EXPIRED';
       endDate: string | null;
-      recipients: string[];
+      remindUserIds: string[];
+      managerId: string;
     };
     const hits: Hit[] = [];
     for (const l of rows) {
@@ -112,10 +103,6 @@ export class DailyNoticesJob {
         today,
       );
       if (status !== 'DUE' && status !== 'EXPIRED') continue;
-      const listed = l.remindUsers.map((u) => u.userId);
-      const recipients = [
-        ...new Set([...listed, ...(listed.length === 0 ? [l.plant.managerId] : []), ...admins]),
-      ];
       const calibration = l.licenceType !== 'STATUTORY';
       hits.push({
         id: l.id,
@@ -125,7 +112,8 @@ export class DailyNoticesJob {
         kind: calibration ? 'Calibration' : 'Licence',
         status,
         endDate,
-        recipients,
+        remindUserIds: l.remindUsers.map((u) => u.userId),
+        managerId: l.plant.managerId,
       });
     }
     const groups = new Map<string, Hit[]>();
@@ -146,6 +134,14 @@ export class DailyNoticesJob {
         group.length === 1
           ? `${first.kind} ${verb} – ${first.title} (${first.plantName})`
           : `${kinds} ${verb} – ${String(group.length)} items (${first.plantName})`;
+      const remindUserIds = [...new Set(group.flatMap((g) => g.remindUserIds))];
+      const audience = await this.notices.recipientsForEvent(tx, 'LICENCE_DUE', {
+        plantId: first.plantId,
+        plantName: first.plantName,
+        remindUserIds,
+        remindListEmpty: group.some((g) => g.remindUserIds.length === 0),
+        fallbackManagerId: first.managerId,
+      });
       const outcome = await this.notices.notify(tx, {
         category: 'SYSTEM',
         event: 'LICENCE_DUE',
@@ -153,10 +149,10 @@ export class DailyNoticesJob {
         body: names.join(', '),
         plantId: first.plantId,
         link: { entity: 'licence', id: first.id },
-        recipients: [...new Set(group.flatMap((g) => g.recipients))],
+        recipients: audience.ids,
         canAcknowledge: true,
         dedupeKey: `licence-${first.status.toLowerCase()}:${first.plantId}:${today}`,
-        sentTo: `Plant Manager and Admin, ${first.plantName}`,
+        sentTo: audience.sentTo,
       });
       if (outcome.state === 'DUPLICATE') result.alreadyRaised += 1;
       else if (outcome.state === 'SENT') {
@@ -228,7 +224,7 @@ export class DailyNoticesJob {
         audit: { select: { auditType: true, plant: { select: { name: true } } } },
       },
     });
-    const managers = new Map<string, string[]>();
+    const audiences = new Map<string, { ids: string[]; sentTo: string }>();
     for (const o of rows) {
       const dates = {
         targetDate: isoDayOrNull(o.targetDate),
@@ -236,10 +232,13 @@ export class DailyNoticesJob {
       };
       if (observationUrgency({ status: o.status, ...dates }, today) !== 'OVERDUE') continue;
       const target = effectiveTargetDate(dates) ?? today;
-      let pm = managers.get(o.plantId);
-      if (!pm) {
-        pm = await this.notices.plantManagers(tx, o.plantId);
-        managers.set(o.plantId, pm);
+      let audience = audiences.get(o.plantId);
+      if (!audience) {
+        audience = await this.notices.recipientsForEvent(tx, 'AUDIT_OVERDUE', {
+          plantId: o.plantId,
+          plantName: o.audit.plant.name,
+        });
+        audiences.set(o.plantId, audience);
       }
       const outcome = await this.notices.notify(tx, {
         category: 'SYSTEM',
@@ -248,10 +247,10 @@ export class DailyNoticesJob {
         body: `${o.observationCode} ${o.observation ?? ''} — ${dates.revisedTargetDate ? 'revised target' : 'target'} ${formatDate(target)} has passed.`,
         plantId: o.plantId,
         link: { entity: 'audit', id: o.auditId },
-        recipients: pm,
+        recipients: audience.ids,
         canAcknowledge: true,
         dedupeKey: `audit-overdue:${o.id}:${target}`,
-        sentTo: `Plant Manager, ${o.audit.plant.name}`,
+        sentTo: audience.sentTo,
       });
       if (outcome.state === 'DUPLICATE') result.alreadyRaised += 1;
       else if (outcome.state === 'SENT') result.auditOverdue += 1;

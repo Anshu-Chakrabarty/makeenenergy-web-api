@@ -1057,13 +1057,19 @@ model NotificationRecipient {
   @@map("notification_recipients")
 }
 
-/// Admin › Notification control: on/off and Email switch per event (NOTIF-C1/C2).
+/// Admin › Notification control: on/off, Email switch, and who receives each event (NOTIF-C1/C2).
 model NotificationEventConfig {
-  event        NotificationEvent @id
-  enabled      Boolean           @default(true)
-  emailEnabled Boolean           @default(false) @map("email_enabled")
-  updatedById  String?           @map("updated_by_id") @db.Uuid
-  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  event              NotificationEvent @id
+  enabled            Boolean           @default(true)
+  emailEnabled       Boolean           @default(false) @map("email_enabled")
+  /// When false, the engine keeps the original audience for this event.
+  customRecipients   Boolean           @default(false) @map("custom_recipients")
+  recipientAllRoles  Boolean           @default(false) @map("recipient_all_roles")
+  recipientRoleIds   String[]          @default([]) @map("recipient_role_ids") @db.Uuid
+  recipientUserIds   String[]          @default([]) @map("recipient_user_ids") @db.Uuid
+  includeRemindList  Boolean           @default(false) @map("include_remind_list")
+  updatedById        String?           @map("updated_by_id") @db.Uuid
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("notification_event_config")
 }

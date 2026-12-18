@@ -464,7 +464,7 @@ export interface DailyExceptionListRow {
   problemHighlight: string | null;
   status: ExceptionRowStatus;
   enteredBy: string | null;
-  /** Plant manager name for this plant (Waiting for on Pending rows). */
+  /** Plant manager name for this plant (Waiting for while the exception day is still open). */
   plantManager: string | null;
   updatedAt: string | null;
   /** Short plant note for a missed day (DEX-S7). */
@@ -636,7 +636,11 @@ export interface AuditCards {
   overdue: number;
 }
 
-export type AuditPage = Page<AuditRow> & { cards: AuditCards };
+export type AuditPage = Page<AuditRow> & {
+  cards: AuditCards;
+  /** FY labels from the earliest audit in scope through the current FY, newest first. */
+  fyOptions: string[];
+};
 
 export interface ObservationView {
   id: string;
@@ -789,6 +793,13 @@ export interface EventConfigRow {
   channel: string;
   /** The password OTP cannot be switched off (sign-in depends on it). */
   locked: boolean;
+  /** Admin can choose the audience (MIS, Daily Exception, License, Audit). */
+  recipientConfigurable: boolean;
+  recipientAllRoles: boolean;
+  recipientRoleIds: string[];
+  recipientUserIds: string[];
+  /** License only: also notify the remind list stored on each licence. */
+  includeRemindList: boolean;
   updatedBy: PersonRef | null;
   updatedAt: string | null;
 }

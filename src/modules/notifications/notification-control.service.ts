@@ -12,6 +12,8 @@ import {
   NOTIFICATION_MESSAGES,
   addDays,
   customNoticeSchema,
+  formatEventReceives,
+  isConfigurableNoticeEvent,
   logEventFromTitle,
   logEventMatches,
   logPlantMatches,
@@ -19,6 +21,7 @@ import {
   logSearchMatches,
   type CustomNoticeInput,
   type CustomNoticePreview,
+  type EventConfigInput,
   type EventConfigRow,
   type NotificationEvent,
   type SendLogPage,
@@ -63,25 +66,50 @@ export class NotificationControlService {
 
   async events(): Promise<EventConfigRow[]> {
     return this.system(async (tx) => {
-      const rows = await tx.notificationEventConfig.findMany();
+      const [rows, roles] = await Promise.all([
+        tx.notificationEventConfig.findMany(),
+        tx.role.findMany({ select: { id: true, name: true, isAdmin: true } }),
+      ]);
       const names = await namesOf(
         tx,
         rows.map((r) => r.updatedById),
       );
+      const roleName = new Map(roles.map((role) => [role.id, role.name]));
       return NOTIFICATION_EVENTS.map((event) => {
         const r = rows.find((x) => x.event === event);
         const otp = event === 'PASSWORD_OTP';
         const emailEnabled = r?.emailEnabled ?? otp;
+        const configurable = isConfigurableNoticeEvent(event);
+        const audience = configurable
+          ? this.audienceOf(event, r, roles)
+          : {
+              recipientAllRoles: false,
+              recipientRoleIds: [] as string[],
+              recipientUserIds: [] as string[],
+              includeRemindList: false,
+            };
+        const receives = configurable
+          ? formatEventReceives({
+              recipientAllRoles: audience.recipientAllRoles,
+              roleNames: audience.recipientRoleIds
+                .map((id) => roleName.get(id))
+                .filter((name): name is string => Boolean(name)),
+              userCount: audience.recipientUserIds.length,
+              includeRemindList: audience.includeRemindList,
+            }) || NOTIFICATION_EVENT_RECEIVERS[event]
+          : NOTIFICATION_EVENT_RECEIVERS[event];
         return {
           event,
           label: NOTIFICATION_EVENT_LABEL[event],
           enabled: otp ? true : (r?.enabled ?? true),
           emailEnabled,
-          receives: NOTIFICATION_EVENT_RECEIVERS[event],
+          receives,
           channel: otp
             ? 'SMS or email, as the person chose'
             : `In-app${emailEnabled ? ' + email' : ''}`,
           locked: otp,
+          recipientConfigurable: configurable,
+          ...audience,
           updatedBy: personRef(names, r?.updatedById ?? null),
           updatedAt: r?.updatedAt.toISOString() ?? null,
         };
@@ -92,17 +120,19 @@ export class NotificationControlService {
   async setEvent(
     access: ResolvedAccess,
     event: NotificationEvent,
-    input: { enabled: boolean; emailEnabled: boolean },
+    input: EventConfigInput,
     ctx: RequestContext,
   ): Promise<EventConfigRow[]> {
     if (event === 'PASSWORD_OTP' && (!input.enabled || !input.emailEnabled))
       throw invalid('enabled', NOTIFICATION_MESSAGES.eventLocked);
     await this.system(async (tx) => {
       const before = await tx.notificationEventConfig.findUnique({ where: { event } });
+      const recipients = await this.recipientPatch(tx, event, input);
+      const switches = { enabled: input.enabled, emailEnabled: input.emailEnabled };
       await tx.notificationEventConfig.upsert({
         where: { event },
-        create: { event, ...input, updatedById: access.userId },
-        update: { ...input, updatedById: access.userId },
+        create: { event, ...switches, ...recipients, updatedById: access.userId },
+        update: { ...switches, ...recipients, updatedById: access.userId },
       });
       await this.audit.record(
         {
@@ -111,15 +141,125 @@ export class NotificationControlService {
           entityId: event,
           actorId: access.userId,
           ...(before
-            ? { before: { enabled: before.enabled, emailEnabled: before.emailEnabled } }
+            ? {
+                before: {
+                  enabled: before.enabled,
+                  emailEnabled: before.emailEnabled,
+                  customRecipients: before.customRecipients,
+                  recipientAllRoles: before.recipientAllRoles,
+                  recipientRoleIds: before.recipientRoleIds,
+                  recipientUserIds: before.recipientUserIds,
+                  includeRemindList: before.includeRemindList,
+                },
+              }
             : {}),
-          after: input,
+          after: { ...switches, ...recipients },
           ctx,
         },
         tx,
       );
     });
     return this.events();
+  }
+
+  /** Saved audience, or the original default so the picker opens on today's recipients. */
+  private audienceOf(
+    event: NotificationEvent,
+    row:
+      | {
+          customRecipients: boolean;
+          recipientAllRoles: boolean;
+          recipientRoleIds: string[];
+          recipientUserIds: string[];
+          includeRemindList: boolean;
+        }
+      | undefined,
+    roles: readonly { id: string; name: string; isAdmin: boolean }[],
+  ): {
+    recipientAllRoles: boolean;
+    recipientRoleIds: string[];
+    recipientUserIds: string[];
+    includeRemindList: boolean;
+  } {
+    if (row?.customRecipients) {
+      return {
+        recipientAllRoles: row.recipientAllRoles,
+        recipientRoleIds: row.recipientRoleIds,
+        recipientUserIds: row.recipientUserIds,
+        includeRemindList: event === 'LICENCE_DUE' ? row.includeRemindList : false,
+      };
+    }
+    if (event === 'LICENCE_DUE') {
+      return {
+        recipientAllRoles: false,
+        recipientRoleIds: roles.filter((role) => role.isAdmin).map((role) => role.id),
+        recipientUserIds: [],
+        includeRemindList: true,
+      };
+    }
+    return {
+      recipientAllRoles: false,
+      recipientRoleIds: roles
+        .filter((role) => /^plant manager$/i.test(role.name.trim()))
+        .map((role) => role.id),
+      recipientUserIds: [],
+      includeRemindList: false,
+    };
+  }
+
+  private recipientFieldsPresent(input: EventConfigInput): boolean {
+    return (
+      input.recipientAllRoles !== undefined ||
+      input.recipientRoleIds !== undefined ||
+      input.recipientUserIds !== undefined ||
+      input.includeRemindList !== undefined
+    );
+  }
+
+  private async recipientPatch(
+    tx: Tx,
+    event: NotificationEvent,
+    input: EventConfigInput,
+  ): Promise<{
+    customRecipients?: boolean;
+    recipientAllRoles?: boolean;
+    recipientRoleIds?: string[];
+    recipientUserIds?: string[];
+    includeRemindList?: boolean;
+  }> {
+    if (!this.recipientFieldsPresent(input) || !isConfigurableNoticeEvent(event)) return {};
+    const recipientAllRoles = input.recipientAllRoles ?? false;
+    const recipientRoleIds = [...new Set(input.recipientRoleIds ?? [])];
+    const recipientUserIds = [...new Set(input.recipientUserIds ?? [])];
+    const includeRemindList = input.includeRemindList ?? false;
+    if (includeRemindList && event !== 'LICENCE_DUE')
+      throw invalid('includeRemindList', NOTIFICATION_MESSAGES.eventRemindListOnly);
+    if (
+      !recipientAllRoles &&
+      recipientRoleIds.length === 0 &&
+      recipientUserIds.length === 0 &&
+      !includeRemindList
+    )
+      throw invalid('recipientRoleIds', NOTIFICATION_MESSAGES.eventRecipientsRequired);
+    if (recipientRoleIds.length > 0) {
+      const found = await tx.role.count({ where: { id: { in: recipientRoleIds } } });
+      if (found !== recipientRoleIds.length)
+        throw invalid('recipientRoleIds', 'Choose a role that exists.');
+    }
+    if (recipientUserIds.length > 0) {
+      const found = await tx.user.count({
+        where: { id: { in: recipientUserIds }, workingStatus: 'WORKING' },
+      });
+      if (found !== recipientUserIds.length)
+        throw invalid('recipientUserIds', NOTIFICATION_MESSAGES.personRequired);
+    }
+    return {
+      customRecipients: true,
+      recipientAllRoles,
+      recipientRoleIds: recipientAllRoles ? [] : recipientRoleIds,
+      recipientUserIds,
+      includeRemindList: event === 'LICENCE_DUE' ? includeRemindList : false,
+    };
   }
 
   async sendLog(q: SendLogQuery): Promise<SendLogPage> {

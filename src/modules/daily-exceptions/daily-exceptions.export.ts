@@ -38,7 +38,7 @@ const COLUMNS: readonly ReportColumn<DailyExceptionListRow>[] = [
   {
     header: 'Waiting for',
     width: 16,
-    value: (r) => (r.status === 'PENDING' ? r.plantManager : null),
+    value: (r) => (r.status === 'COMPLETED' ? null : r.plantManager),
   },
   { header: 'Status', width: 13, value: (r) => EXCEPTION_STATUS_LABEL[r.status] },
   {

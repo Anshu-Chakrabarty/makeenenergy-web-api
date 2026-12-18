@@ -128,6 +128,10 @@ export class DailyExceptionsService {
     if (c.status === 'PENDING' && c.highlight) {
       const plant = await tx.plant.findUnique({ where: { id: plantId }, select: { name: true } });
       const name = plant?.name ?? 'the plant';
+      const audience = await this.notices.recipientsForEvent(tx, 'EXCEPTION_RAISED', {
+        plantId,
+        plantName: name,
+      });
       await this.notices.notify(tx, {
         category: 'SYSTEM',
         event: 'EXCEPTION_RAISED',
@@ -136,10 +140,10 @@ export class DailyExceptionsService {
         senderId: access.userId,
         plantId,
         link: { entity: 'daily_exception', id },
-        recipients: await this.notices.plantManagers(tx, plantId),
+        recipients: audience.ids,
         canAcknowledge: true,
         dedupeKey: `exception-raised:${id}:${keyHash(c.highlight)}`,
-        sentTo: `Plant Manager, ${name}`,
+        sentTo: audience.sentTo,
       });
     } else if (c.status === 'COMPLETED') {
       // Same EXCEPTION_RAISED switch as flagged lines — so turning Daily Exception off
@@ -147,6 +151,10 @@ export class DailyExceptionsService {
       const plant = await tx.plant.findUnique({ where: { id: plantId }, select: { name: true } });
       const name = plant?.name ?? 'the plant';
       const period = formatDate(reportDate);
+      const audience = await this.notices.recipientsForEvent(tx, 'EXCEPTION_RAISED', {
+        plantId,
+        plantName: name,
+      });
       await this.notices.notify(tx, {
         category: 'SYSTEM',
         event: 'EXCEPTION_RAISED',
@@ -155,10 +163,10 @@ export class DailyExceptionsService {
         senderId: access.userId,
         plantId,
         link: { entity: 'daily_exception', id },
-        recipients: await this.notices.plantManagers(tx, plantId),
+        recipients: audience.ids,
         canAcknowledge: true,
         dedupeKey: `exception-submitted:${id}`,
-        sentTo: `Plant Manager, ${name}`,
+        sentTo: audience.sentTo,
       });
     }
   }

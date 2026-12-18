@@ -84,7 +84,9 @@ afterAll(async () => {
     [started],
   );
   await db.query(
-    `UPDATE notification_event_config SET enabled = true, email_enabled = (event = 'PASSWORD_OTP')`,
+    `UPDATE notification_event_config SET enabled = true, email_enabled = (event = 'PASSWORD_OTP'),
+        custom_recipients = false, recipient_all_roles = false, recipient_role_ids = '{}',
+        recipient_user_ids = '{}', include_remind_list = false`,
   );
   await db.query(`DELETE FROM daily_mis WHERE report_date BETWEEN '2026-07-01' AND '2026-07-31'`);
   await db.end();
@@ -480,6 +482,93 @@ describe('Notification control (NOTIF-C1…C3, NOTIF-S1…S8)', () => {
     });
     const asha = await as(ASHA);
     await call(asha, 'post', '/api/notification-control/custom').send(body).expect(403);
+  });
+
+  it('Admin chooses who receives a system notice; an empty audience is refused', async () => {
+    const admin = await as(ANITA);
+    const rows = (await call(admin, 'get', '/api/notification-control/events').expect(200))
+      .body as EventConfigRow[];
+    const mis = rows.find((r) => r.event === 'REPORT_SUBMITTED');
+    expect(mis).toMatchObject({
+      recipientConfigurable: true,
+      includeRemindList: false,
+    });
+    expect(mis?.recipientRoleIds.length).toBeGreaterThan(0);
+    const empty = await call(admin, 'put', '/api/notification-control/events/REPORT_SUBMITTED')
+      .send({
+        enabled: true,
+        emailEnabled: false,
+        recipientAllRoles: false,
+        recipientRoleIds: [],
+        recipientUserIds: [],
+        includeRemindList: false,
+      })
+      .expect(400);
+    expect(empty.body.details[0].message).toBe(NOTIFICATION_MESSAGES.eventRecipientsRequired);
+
+    const gopalId = ids[GOPAL];
+    expect(gopalId).toBeTruthy();
+    await call(admin, 'put', '/api/notification-control/events/REPORT_SUBMITTED')
+      .send({
+        enabled: true,
+        emailEnabled: false,
+        recipientAllRoles: false,
+        recipientRoleIds: [],
+        recipientUserIds: [gopalId],
+        includeRemindList: false,
+      })
+      .expect(200);
+    const saved = (
+      (await call(admin, 'get', '/api/notification-control/events').expect(200))
+        .body as EventConfigRow[]
+    ).find((r) => r.event === 'REPORT_SUBMITTED');
+    expect(saved?.recipientUserIds).toEqual([gopalId]);
+
+    const asha = await as(ASHA);
+    const gopal = await as(GOPAL);
+    const ravi = await as(RAVI);
+    const gopalBefore = (
+      (await call(gopal, 'get', '/api/notifications/unread-count').expect(200)).body as UnreadCount
+    ).unread;
+    const raviBefore = (
+      (await call(ravi, 'get', '/api/notifications/unread-count').expect(200)).body as UnreadCount
+    ).unread;
+    const draft = (
+      await call(asha, 'post', '/api/daily-mis')
+        .send({ action: 'draft', plantId: yediyur, reportDate: '2026-07-06', values: {} })
+        .expect(201)
+    ).body as DailyMisDetail;
+    await call(asha, 'put', `/api/daily-mis/${draft.id}`)
+      .send({
+        action: 'submit',
+        version: draft.version,
+        plantId: yediyur,
+        reportDate: '2026-07-06',
+        values: {},
+      })
+      .expect(200);
+    expect(
+      (
+        (await call(gopal, 'get', '/api/notifications/unread-count').expect(200))
+          .body as UnreadCount
+      ).unread,
+    ).toBe(gopalBefore + 1);
+    expect(
+      ((await call(ravi, 'get', '/api/notifications/unread-count').expect(200)).body as UnreadCount)
+        .unread,
+    ).toBe(raviBefore);
+
+    const plantManager = mis?.recipientRoleIds[0];
+    await call(admin, 'put', '/api/notification-control/events/REPORT_SUBMITTED')
+      .send({
+        enabled: true,
+        emailEnabled: false,
+        recipientAllRoles: false,
+        recipientRoleIds: plantManager ? [plantManager] : [],
+        recipientUserIds: [],
+        includeRemindList: false,
+      })
+      .expect(200);
   });
 });
 

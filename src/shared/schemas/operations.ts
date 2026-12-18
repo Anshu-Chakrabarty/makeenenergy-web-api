@@ -100,6 +100,30 @@ export function financialYearOptions(today: string = istToday()): string[] {
   );
 }
 
+function fyLabel(startYear: number): string {
+  return `${String(startYear)}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+}
+
+/**
+ * Audit FY filter: every year from the earliest FY in the loaded data through the current FY
+ * (and any later FY already stored), newest first. A fresh database starts at its own first FY.
+ */
+export function financialYearOptionsFromData(
+  earliestFy: string | null | undefined,
+  latestFy: string | null | undefined = null,
+  today: string = istToday(),
+): string[] {
+  const currentStart = Number(financialYearOf(today).slice(0, 4));
+  const dataStart =
+    earliestFy && isFinancialYear(earliestFy) ? Number(earliestFy.slice(0, 4)) : currentStart;
+  const dataEnd = latestFy && isFinancialYear(latestFy) ? Number(latestFy.slice(0, 4)) : currentStart;
+  const end = Math.max(currentStart, dataEnd);
+  const start = Math.min(dataStart, end);
+  const years: string[] = [];
+  for (let year = end; year >= start; year -= 1) years.push(fyLabel(year));
+  return years;
+}
+
 const fy = () =>
   z
     .string({ error: OPERATIONS_MESSAGES.fyInvalid })

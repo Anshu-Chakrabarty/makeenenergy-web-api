@@ -8,7 +8,10 @@ import {
   NOTIFICATION_EVENT_LABEL,
   NOTIFICATION_MESSAGES,
   customNoticeSchema,
+  eventConfigSchema,
+  formatEventReceives,
   inboxQuerySchema,
+  isConfigurableNoticeEvent,
   lastDaysRange,
   logEventMatches,
   noticeHref,
@@ -162,5 +165,34 @@ describe('noticeHref (NOTIF-2: the exact row)', () => {
       'Password code',
       'Written note',
     ]);
+  });
+});
+
+describe('system notice recipients', () => {
+  it('lets Admin save roles and people, and still accepts the old switch-only body', () => {
+    expect(eventConfigSchema.parse({ enabled: true, emailEnabled: false })).toEqual({
+      enabled: true,
+      emailEnabled: false,
+    });
+    expect(
+      eventConfigSchema.parse({
+        enabled: true,
+        emailEnabled: true,
+        recipientAllRoles: false,
+        recipientRoleIds: [ID],
+        recipientUserIds: [ID],
+        includeRemindList: true,
+      }),
+    ).toMatchObject({ recipientRoleIds: [ID], includeRemindList: true });
+    expect(isConfigurableNoticeEvent('AUDIT_OVERDUE')).toBe(true);
+    expect(isConfigurableNoticeEvent('PERSON_NOTE')).toBe(false);
+    expect(
+      formatEventReceives({
+        recipientAllRoles: false,
+        roleNames: ['Plant Manager', 'Admin'],
+        userCount: 1,
+        includeRemindList: true,
+      }),
+    ).toBe('Remind list on the license · Plant Manager · Admin · 1 named person');
   });
 });

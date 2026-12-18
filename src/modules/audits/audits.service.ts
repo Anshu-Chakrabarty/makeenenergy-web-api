@@ -15,6 +15,7 @@ import {
   OBSERVATION_URGENCY_LABEL,
   OBSERVATION_URGENCY_RANK,
   OPERATIONS_MESSAGES,
+  financialYearOptionsFromData,
   istToday,
   observationUrgency,
   type AuditCards,
@@ -296,6 +297,21 @@ export class AuditsService {
     return { rows, cards };
   }
 
+  /** FY dropdown follows the audits actually stored for the plants this user can see. */
+  private async fyOptions(tx: Tx, access: ResolvedAccess): Promise<string[]> {
+    const scope = plantFilter(access, undefined, NEED.view);
+    if (!scope.all && scope.plantIds.length === 0) return financialYearOptionsFromData(null);
+    const bounds = await tx.audit.aggregate({
+      where: {
+        ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
+        plant: { deletedAt: null },
+      },
+      _min: { fy: true },
+      _max: { fy: true },
+    });
+    return financialYearOptionsFromData(bounds._min.fy, bounds._max.fy);
+  }
+
   async list(access: ResolvedAccess, q: AuditQuery): Promise<AuditPage> {
     return this.asActor(access, async (tx) => {
       const { rows, cards } = await this.rows(tx, access, q, NEED.view);
@@ -306,6 +322,7 @@ export class AuditsService {
         page: q.page,
         pageSize: q.pageSize,
         cards,
+        fyOptions: await this.fyOptions(tx, access),
       };
     });
   }
