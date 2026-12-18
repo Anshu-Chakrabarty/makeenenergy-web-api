@@ -464,6 +464,8 @@ export interface DailyExceptionListRow {
   problemHighlight: string | null;
   status: ExceptionRowStatus;
   enteredBy: string | null;
+  /** Plant manager name for this plant (Waiting for on Pending rows). */
+  plantManager: string | null;
   updatedAt: string | null;
   /** Short plant note for a missed day (DEX-S7). */
   lapseNote: string | null;

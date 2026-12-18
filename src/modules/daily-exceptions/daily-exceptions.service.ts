@@ -84,6 +84,7 @@ interface RawRow {
   status: ExceptionRowStatus;
   problem_highlight: string | null;
   entered_by_id: string | null;
+  manager_name: string | null;
   updated_at: Date | null;
   note: string | null;
 }
@@ -184,9 +185,10 @@ export class DailyExceptionsService {
     return Prisma.sql`
       SELECT p.id AS plant_id, p.name::text AS plant_name, p.code::text AS plant_code,
              e.report_date::date AS day, e.id, e.status::text AS status, e.problem_highlight,
-             e.entered_by_id, e.updated_at, NULL::text AS note
+             e.entered_by_id, u.name::text AS manager_name, e.updated_at, NULL::text AS note
         FROM daily_exceptions e
         JOIN plants p ON p.id = e.plant_id AND p.deleted_at IS NULL AND p.status = 'WORKING'
+        LEFT JOIN users u ON u.id = p.manager_id
        WHERE e.status IN ('PENDING', 'PARTIAL')
          AND (${status}::text IS NULL OR e.status = ${status}::text)
          AND (${ids}::uuid[] IS NULL OR p.id = ANY(${ids}::uuid[]))`;
@@ -215,11 +217,12 @@ export class DailyExceptionsService {
     return Prisma.sql`
       SELECT p.id AS plant_id, p.name::text AS plant_name, p.code::text AS plant_code, d.day::date AS day,
              e.id, COALESCE(e.status::text, 'NOT_INITIATED') AS status, e.problem_highlight,
-             e.entered_by_id, e.updated_at, n.note
+             e.entered_by_id, u.name::text AS manager_name, e.updated_at, n.note
         FROM plants p
         CROSS JOIN LATERAL generate_series(GREATEST(${from}::date, p.start_date), ${end}::date,
                                            interval '1 day') AS d(day)
         LEFT JOIN daily_exceptions e ON e.plant_id = p.id AND e.report_date = d.day::date
+        LEFT JOIN users u ON u.id = p.manager_id
         LEFT JOIN lapse_notes n ON n.plant_id = p.id AND n.date = d.day::date AND e.id IS NULL
        WHERE p.deleted_at IS NULL AND p.status = 'WORKING'
          AND (${ids}::uuid[] IS NULL OR p.id = ANY(${ids}::uuid[]))`;
@@ -243,6 +246,7 @@ export class DailyExceptionsService {
       problemHighlight: r.problem_highlight,
       status: r.status,
       enteredBy: r.entered_by_id ? (names.get(r.entered_by_id) ?? '—') : null,
+      plantManager: r.manager_name,
       updatedAt: r.updated_at?.toISOString() ?? null,
       lapseNote: r.note,
     };
