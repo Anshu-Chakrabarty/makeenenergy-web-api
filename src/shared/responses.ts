@@ -234,6 +234,15 @@ export interface DailyMisListRow {
   /** Set when the row was returned. Null on every other status. */
   returnReason: string | null;
   enteredBy: string;
+  /**
+   * Who must act next (D-144): Pending → the plant's Plant Manager(s), who approve it; Draft and
+   * Returned → the person who entered it, who must finish or correct it; Approved → null.
+   */
+  pendingWith: string | null;
+  /** Set on an Approved row; null otherwise. */
+  approvedBy: string | null;
+  /** Approved at (instant); null unless Approved. */
+  approvedAt: string | null;
   /** Last modified (instant). */
   updatedAt: string;
 }
@@ -390,12 +399,7 @@ export interface MonthlyMisPage extends Page<MonthlyMisListRow> {
 
 /** Per-day status for the Cumulative Daily Summary day strip. */
 export type MonthlySummaryDayStatus =
-  | 'APPROVED'
-  | 'PENDING'
-  | 'DRAFT'
-  | 'RETURNED'
-  | 'NONE'
-  | 'UPCOMING';
+  'APPROVED' | 'PENDING' | 'DRAFT' | 'RETURNED' | 'NONE' | 'UPCOMING';
 
 export interface MonthlySummaryDay {
   /** `yyyy-MM-dd`. */
