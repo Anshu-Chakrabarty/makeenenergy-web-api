@@ -474,12 +474,13 @@ export class MonthlyMisService {
     return { rows, total: rows.length };
   }
 
-  /** Draft → Pending → Approved → Returned, then newer month, then plant A–Z. */
-  private static readonly STATUS_RANK: Readonly<Record<ReportStatus, number>> = {
+  /** Draft → Pending → Approved → Returned → Not initiated, then newer month, then plant A–Z. */
+  private static readonly STATUS_RANK: Readonly<Record<ReportStatus | 'NOT_INITIATED', number>> = {
     DRAFT: 0,
     PENDING: 1,
     APPROVED: 2,
     RETURNED: 3,
+    NOT_INITIATED: 4,
   };
 
   /** Column filters, search and sort on the rows already built for the table. */
