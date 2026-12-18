@@ -20,6 +20,8 @@ import {
   formatDate,
   istToday,
   lastDayOfMonth,
+  DEFAULT_LICENCE_SETTINGS,
+  isLicenceExpiredVisible,
   licenceStatus,
   monthOf,
   sumDecimals,
@@ -444,24 +446,31 @@ export class ReviewService {
         filed = rows.filter((r) => r.status !== null).length;
       }
 
+      // Match Licences / Dashboard: statutory only, and expired only while still visible.
       const licences = await tx.licence.findMany({
-        where: { plantId: { in: ids } },
+        where: { plantId: { in: ids }, category: 'STATUTORY' },
         select: { frequency: true, startDate: true, endDate: true, remindBeforeDays: true },
       });
       let licencesDue = 0;
       let licencesExpired = 0;
       for (const l of licences) {
+        const endDate = isoDayOrNull(l.endDate);
         const s = licenceStatus(
           {
             frequency: l.frequency,
             startDate: isoDayOrNull(l.startDate),
-            endDate: isoDayOrNull(l.endDate),
+            endDate,
             remindBeforeDays: l.remindBeforeDays,
           },
           to,
         );
         if (s === 'DUE') licencesDue += 1;
-        else if (s === 'EXPIRED') licencesExpired += 1;
+        else if (
+          s === 'EXPIRED' &&
+          isLicenceExpiredVisible(endDate, to, DEFAULT_LICENCE_SETTINGS.expiredVisibleDays)
+        ) {
+          licencesExpired += 1;
+        }
       }
 
       const summaryFrom =
