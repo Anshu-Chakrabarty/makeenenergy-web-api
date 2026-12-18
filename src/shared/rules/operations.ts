@@ -8,7 +8,43 @@ import type {
   ObservationStatus,
   RenewalFrequency,
 } from '../enums';
-import { addDays, daysBetween, type IsoDate } from '../ist';
+import {
+  addDays,
+  daysBetween,
+  isIsoDate,
+  lastDayOfMonth,
+  monthOf,
+  type IsoDate,
+  type IsoMonth,
+} from '../ist';
+
+const AUDIT_FREQUENCY_MONTHS: Readonly<Record<AuditFrequency, number>> = {
+  MONTHS_3: 3,
+  MONTHS_12: 12,
+  YEARS_5: 60,
+};
+
+function addCalendarMonths(date: IsoDate, months: number): IsoDate {
+  const [year, month] = monthOf(date).split('-').map(Number) as [number, number];
+  const index = year * 12 + (month - 1) + months;
+  const nextYear = Math.floor(index / 12);
+  const nextMonth = (index % 12) + 1;
+  const shifted =
+    `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}` as IsoMonth;
+  const day = Math.min(Number(date.slice(8, 10)), Number(lastDayOfMonth(shifted).slice(8, 10)));
+  return `${shifted}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * New-audit end date from the start date and frequency.
+ * The period ends the day before the same calendar day after 3 months, 12 months, or 5 years
+ * (18-12-2026 + 3 Months → 17-03-2027). A day that does not exist in the target month clamps
+ * to that month's last day before the one-day step back.
+ */
+export function auditEndDate(startDate: IsoDate, frequency: AuditFrequency): IsoDate {
+  if (!isIsoDate(startDate)) throw new RangeError(`Invalid ISO date: ${startDate}`);
+  return addDays(addCalendarMonths(startDate, AUDIT_FREQUENCY_MONTHS[frequency]), -1);
+}
 
 // ───────────────────────────────────────────── labels (spec wording)
 

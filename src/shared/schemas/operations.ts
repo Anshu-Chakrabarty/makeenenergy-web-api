@@ -15,7 +15,12 @@ import {
   type EquipmentType,
 } from '../enums';
 import { financialYearOf, isIsoDate, istToday } from '../ist';
-import { CHECK_STATUSES, LICENCE_STATUSES, OBSERVATION_URGENCIES } from '../rules/operations';
+import {
+  CHECK_STATUSES,
+  LICENCE_STATUSES,
+  OBSERVATION_URGENCIES,
+  auditEndDate,
+} from '../rules/operations';
 import { FIELD_MESSAGES, decimalValue, intValue, textValue } from './field-values';
 import { gridQueryShape, type GridFieldMap } from './grid';
 import { lastExactThreeMonthsRange } from './insights';
@@ -49,6 +54,7 @@ export const OPERATIONS_MESSAGES = {
   endRequired: 'Enter the end date (dd-mm-yyyy).',
   endInvalid: 'Enter a valid end date (dd-mm-yyyy).',
   endBeforeStart: 'The end date cannot be before the start date.',
+  endDateFromFrequency: 'The end date is set from the start date and frequency.',
   dateOutsideWindow: 'Choose a date within the last 3 months, up to today.',
   revisedBeforeTarget: 'The revised target date cannot be before the target date.',
   observationNotFound: 'This observation no longer exists. Reload the audit.',
@@ -116,7 +122,8 @@ export function financialYearOptionsFromData(
   const currentStart = Number(financialYearOf(today).slice(0, 4));
   const dataStart =
     earliestFy && isFinancialYear(earliestFy) ? Number(earliestFy.slice(0, 4)) : currentStart;
-  const dataEnd = latestFy && isFinancialYear(latestFy) ? Number(latestFy.slice(0, 4)) : currentStart;
+  const dataEnd =
+    latestFy && isFinancialYear(latestFy) ? Number(latestFy.slice(0, 4)) : currentStart;
   const end = Math.max(currentStart, dataEnd);
   const start = Math.min(dataStart, end);
   const years: string[] = [];
@@ -283,7 +290,8 @@ export const auditSaveSchema = z
   })
   .superRefine((v, ctx) => {
     checkDates(v, ctx);
-    // New audits only (no version): Start/End must sit in the last-3-months window through today.
+    // New audits only (no version): Start must sit in the last-3-months window through today.
+    // End date is the frequency period from that start, so it may fall after today.
     // Existing audits keep their historical dates so edits do not break.
     if (v.version === undefined) {
       const window = lastExactThreeMonthsRange();
@@ -294,17 +302,14 @@ export const auditSaveSchema = z
           message: OPERATIONS_MESSAGES.dateOutsideWindow,
         });
       }
-      if (v.endDate < window.from || v.endDate > window.to) {
+      if (v.endDate !== auditEndDate(v.startDate, v.frequency)) {
         ctx.addIssue({
           code: 'custom',
           path: ['endDate'],
-          message: OPERATIONS_MESSAGES.dateOutsideWindow,
+          message: OPERATIONS_MESSAGES.endDateFromFrequency,
         });
       }
-      const allowedFy = new Set([
-        financialYearOf(window.from),
-        financialYearOf(window.to),
-      ]);
+      const allowedFy = new Set([financialYearOf(window.from), financialYearOf(window.to)]);
       if (!allowedFy.has(v.fy)) {
         ctx.addIssue({
           code: 'custom',

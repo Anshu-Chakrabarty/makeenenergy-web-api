@@ -13,6 +13,7 @@ import {
   istToday,
   licenceStatus,
   observationUrgency,
+  auditEndDate,
   plantEndDate,
   reviewCheckStatus,
   type AuditDetail,
@@ -321,8 +322,8 @@ describe('Audit (AUD-*, CARD-6, BTN-P6)', () => {
       frequency: 'MONTHS_12',
       fy: '2026-27',
       totalRecommendations: 2,
-      startDate: '2026-05-05',
-      endDate: '2026-05-07',
+      startDate: today,
+      endDate: auditEndDate(today, 'MONTHS_12'),
       observations: [
         {
           subGroupCode: 'FS-02',
