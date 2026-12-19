@@ -112,7 +112,7 @@ export const REVIEW_GRID_FIELDS = {
   oldPct: { kind: 'number', scale: 2, label: 'Sort-Out OLD %' },
   breakdownMinutes: { kind: 'number', scale: 0, label: 'Breakdown (min)' },
   marketReturns: { kind: 'number', scale: 0, label: 'Market Returns' },
-  accuracyZero: { kind: 'number', scale: 2, label: 'Accuracy 0 gms %' },
+  accuracyZero: { kind: 'number', scale: 2, label: 'Filling Accuracy — 0 g (%)' },
   exceptionText: { kind: 'text', label: 'Exception Highlight' },
   exceptionStatus: {
     kind: 'enum',

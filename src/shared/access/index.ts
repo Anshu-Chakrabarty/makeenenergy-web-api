@@ -30,19 +30,19 @@ export const MODULES = [
 export type Module = (typeof MODULES)[number];
 
 export const MODULE_LABELS: Readonly<Record<Module, string>> = {
-  DASHBOARD: 'Dashboard',
+  DASHBOARD: 'My Workspace',
   DAILY_MIS: 'Daily MIS',
   MONTHLY_MIS: 'Monthly MIS',
-  DAILY_EXCEPTIONS: 'Daily Exceptions',
-  MANAGEMENT_REVIEW: 'Management Review',
-  PLANT_MASTER: 'Plants',
+  DAILY_EXCEPTIONS: 'Exceptions',
+  MANAGEMENT_REVIEW: 'Operation Summary',
+  PLANT_MASTER: 'Contracts',
   AUDIT: 'Audit',
-  LICENCES: 'Licenses',
-  REVIEW_CHECK: 'Review Check',
-  GRAPHS: 'Graphs',
+  LICENCES: 'License',
+  REVIEW_CHECK: 'Analytics',
+  GRAPHS: 'Analytics',
   PEOPLE: 'People',
-  REPORTS: 'Reports',
-  NOTIFICATION_CONTROL: 'Notification control',
+  REPORTS: 'Business Reports',
+  NOTIFICATION_CONTROL: 'Notification Control',
 };
 
 export const MODULE_SETTINGS = ['SEARCH', 'SUBMIT', 'DOWNLOAD', 'APPROVE', 'HIDDEN'] as const;

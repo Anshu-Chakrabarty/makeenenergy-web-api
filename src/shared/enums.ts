@@ -9,6 +9,20 @@
 export const REPORT_STATUSES = ['DRAFT', 'PENDING', 'APPROVED', 'RETURNED'] as const;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
 
+/** Pending Reports queue filter (excludes Approved; includes derived Not initiated). */
+export const PENDING_REPORT_STATUSES = ['NOT_INITIATED', 'DRAFT', 'PENDING', 'RETURNED'] as const;
+export type PendingReportStatus = (typeof PENDING_REPORT_STATUSES)[number];
+
+/** List/query status including derived Not initiated plant-periods. */
+export const REPORT_LIST_STATUSES = [
+  'DRAFT',
+  'PENDING',
+  'APPROVED',
+  'RETURNED',
+  'NOT_INITIATED',
+] as const;
+export type ReportListStatus = (typeof REPORT_LIST_STATUSES)[number];
+
 export const EXCEPTION_STATUSES = ['PARTIAL', 'PENDING', 'COMPLETED'] as const;
 export type ExceptionStatus = (typeof EXCEPTION_STATUSES)[number];
 
@@ -23,6 +37,20 @@ export type WorkingStatus = (typeof WORKING_STATUSES)[number];
 
 export const LOGIN_STATUSES = ['ACTIVE', 'INACTIVE'] as const;
 export type LoginStatus = (typeof LOGIN_STATUSES)[number];
+
+/** KEKA departments shown on Employee Directory. */
+export const DEPARTMENTS = [
+  'FACILITY_MANAGEMENT',
+  'SERVICE_MANAGEMENT',
+  'HELPDESK',
+] as const;
+export type Department = (typeof DEPARTMENTS)[number];
+
+export const DEPARTMENT_LABEL: Record<Department, string> = {
+  FACILITY_MANAGEMENT: 'Facility Management',
+  SERVICE_MANAGEMENT: 'Service Management',
+  HELPDESK: 'Helpdesk',
+};
 
 export const PLANT_STATUSES = ['NEW', 'WORKING'] as const;
 export type PlantStatus = (typeof PLANT_STATUSES)[number];
@@ -59,7 +87,21 @@ export const LICENCE_TYPES_BY_CATEGORY: Readonly<Record<LicenceCategory, readonl
     INTERNAL: ['ELECTRICAL_CALIBRATION', 'MAINTENANCE_CALIBRATION'],
   };
 
-export const RENEWAL_FREQUENCIES = ['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY', 'NA'] as const;
+export const RENEWAL_FREQUENCIES = [
+  'DAILY',
+  'WEEKLY',
+  'BI_WEEKLY',
+  'MONTHLY',
+  'QUARTERLY',
+  'FOUR_MONTHS',
+  'HALF_YEARLY',
+  'YEARLY',
+  'YEARS_2',
+  'YEARS_3',
+  'YEARS_4',
+  'YEARS_5',
+  'NA',
+] as const;
 export type RenewalFrequency = (typeof RENEWAL_FREQUENCIES)[number];
 
 export const OTP_CHANNELS = ['SMS', 'EMAIL'] as const;

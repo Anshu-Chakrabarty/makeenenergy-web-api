@@ -37,7 +37,24 @@ export const NOTIFICATION_MESSAGES = {
   selfNote: 'You cannot send a note to yourself.',
   eventLocked: 'The password OTP is always sent — it cannot be switched off.',
   toBeforeFrom: 'The To date cannot be before the From date.',
+  eventRecipientsRequired: 'Choose who will get this notification.',
+  eventRemindListOnly: 'The remind list applies only to License reminders.',
 } as const;
+
+/** System notices whose audience Admin can choose on Notification control. */
+export const CONFIGURABLE_NOTICE_EVENTS = [
+  'REPORT_SUBMITTED',
+  'EXCEPTION_RAISED',
+  'LICENCE_DUE',
+  'AUDIT_OVERDUE',
+] as const;
+export type ConfigurableNoticeEvent = (typeof CONFIGURABLE_NOTICE_EVENTS)[number];
+
+export function isConfigurableNoticeEvent(
+  event: NotificationEvent,
+): event is ConfigurableNoticeEvent {
+  return (CONFIGURABLE_NOTICE_EVENTS as readonly string[]).includes(event);
+}
 
 /** Short names for the stored events. The log filter uses the separate choices below. */
 export const NOTIFICATION_EVENT_LABEL: Readonly<Record<NotificationEvent, string>> = {
@@ -157,7 +174,33 @@ export type PersonNoteInput = z.infer<typeof personNoteSchema>;
 
 export const peopleSearchSchema = z.object({ q: z.string().trim().max(60).default('') });
 
-export const eventConfigSchema = z.object({ enabled: z.boolean(), emailEnabled: z.boolean() });
+export const eventConfigSchema = z.object({
+  enabled: z.boolean(),
+  emailEnabled: z.boolean(),
+  recipientAllRoles: z.boolean().optional(),
+  recipientRoleIds: z.array(z.uuid()).max(50).optional(),
+  recipientUserIds: z.array(z.uuid()).max(200).optional(),
+  includeRemindList: z.boolean().optional(),
+});
+export type EventConfigInput = z.infer<typeof eventConfigSchema>;
+
+/** “Who gets it” label for a configurable system notice. */
+export function formatEventReceives(input: {
+  recipientAllRoles: boolean;
+  roleNames: readonly string[];
+  userCount: number;
+  includeRemindList: boolean;
+}): string {
+  const parts = [
+    input.includeRemindList ? 'Remind list on the license' : null,
+    input.recipientAllRoles ? 'All roles' : null,
+    ...(input.recipientAllRoles ? [] : input.roleNames),
+    input.userCount > 0
+      ? `${String(input.userCount)} named ${input.userCount === 1 ? 'person' : 'people'}`
+      : null,
+  ].filter((part): part is string => Boolean(part));
+  return parts.join(' · ');
+}
 
 /** `ALL` = “All roles” / “All plants”; absent = not chosen. */
 const target = z

@@ -122,9 +122,18 @@ const listSelect = {
   dieselDg: true,
   dieselFireEngine: true,
   summarySnapshot: true,
+  returnReason: true,
   enteredById: true,
+  approvedById: true,
   updatedAt: true,
-  plant: { select: { id: true, name: true, code: true } },
+  plant: {
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      manager: { select: { id: true, name: true } },
+    },
+  },
 } as const satisfies Prisma.MonthlyMisSelect;
 type ListRecord = Prisma.MonthlyMisGetPayload<{ select: typeof listSelect }>;
 
@@ -202,11 +211,18 @@ export class MonthlyMisService {
     const monthWindow = f.month
       ? { month: monthDate(f.month) }
       : { month: previousThreeMonthsFilter() };
+    const reportStatus =
+      withStatus && f.status && f.status !== 'NOT_INITIATED' ? f.status : undefined;
+    const pendingStatuses =
+      withStatus && f.pending === true && !f.status
+        ? (['DRAFT', 'PENDING', 'RETURNED'] as ReportStatus[])
+        : undefined;
     return {
       ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
       ...monthWindow,
       plant: { deletedAt: null },
-      ...(withStatus && f.status ? { status: f.status } : {}),
+      ...(reportStatus ? { status: reportStatus } : {}),
+      ...(pendingStatuses ? { status: { in: pendingStatuses } } : {}),
     };
   }
 
@@ -352,7 +368,7 @@ export class MonthlyMisService {
   private toListRow(r: ListRecord, s: Summarised, names: Map<string, string>): MonthlyMisListRow {
     return {
       id: r.id,
-      plant: r.plant,
+      plant: { id: r.plant.id, name: r.plant.name, code: r.plant.code },
       month: monthKey(r.month),
       totalProduction: s.items.totalProduction,
       totalShifts: Number(s.items.totalShifts),
@@ -361,7 +377,10 @@ export class MonthlyMisService {
       cylinderDespatches: s.items.totalCylinderDespatch,
       ttLoading: s.items.totalTtLoading,
       status: r.status,
+      returnReason: r.returnReason,
       enteredBy: names.get(r.enteredById) ?? '—',
+      approvedBy: r.approvedById ? (names.get(r.approvedById) ?? '—') : null,
+      plantManager: r.plant.manager?.name ?? null,
       updatedAt: r.updatedAt.toISOString(),
     };
   }
@@ -380,7 +399,7 @@ export class MonthlyMisService {
     const live = await this.liveSummariesForRecords(tx, records);
     const names = await this.names(
       tx,
-      records.map((r) => r.enteredById),
+      records.flatMap((r) => [r.enteredById, r.approvedById]),
     );
     const rows = records.map((r) => this.toListRow(r, this.summaryFor(r, live), names));
     return { rows, totals: totalsOf(rows) };
@@ -402,6 +421,68 @@ export class MonthlyMisService {
     });
   }
 
+  /** Synthetic Pending Reports rows for plants with no Monthly MIS in the target month. */
+  private async listNotInitiated(
+    tx: Tx,
+    scope: PlantScope,
+    q: MonthlyMisQuery,
+    month: string,
+  ): Promise<{ rows: MonthlyMisListRow[]; total: number }> {
+    if (!scope.all && scope.plantIds.length === 0) return { rows: [], total: 0 };
+    const term = q.q?.trim().toLowerCase();
+    const plants = await tx.plant.findMany({
+      where: {
+        deletedAt: null,
+        ...(scope.all ? {} : { id: { in: scope.plantIds } }),
+        status: 'WORKING',
+        startDate: { lte: dateOf(lastDayOfMonth(month)) },
+        monthlyMis: { none: { month: monthDate(month) } },
+        ...(term
+          ? {
+              OR: [
+                { name: { contains: term, mode: 'insensitive' } },
+                { code: { contains: term, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        manager: { select: { name: true } },
+      },
+      orderBy: { name: 'asc' },
+    });
+    const rows: MonthlyMisListRow[] = plants.map((p) => ({
+      id: null,
+      plant: { id: p.id, name: p.name, code: p.code },
+      month,
+      totalProduction: '0.000',
+      totalShifts: 0,
+      electricityUnits: null,
+      dieselConsumed: null,
+      cylinderDespatches: '0.000',
+      ttLoading: '0.000',
+      status: 'NOT_INITIATED',
+      returnReason: null,
+      enteredBy: '—',
+      approvedBy: null,
+      plantManager: p.manager?.name ?? null,
+      updatedAt: null,
+    }));
+    return { rows, total: rows.length };
+  }
+
+  /** Draft → Pending → Approved → Returned → Not initiated, then newer month, then plant A–Z. */
+  private static readonly STATUS_RANK: Readonly<Record<ReportStatus | 'NOT_INITIATED', number>> = {
+    DRAFT: 0,
+    PENDING: 1,
+    APPROVED: 2,
+    RETURNED: 3,
+    NOT_INITIATED: 4,
+  };
+
   /** Column filters, search and sort on the rows already built for the table. */
   private narrow(rows: MonthlyMisListRow[], f: MonthlyMisFilter): MonthlyMisListRow[] {
     const q = f.q?.trim().toLowerCase();
@@ -409,7 +490,18 @@ export class MonthlyMisService {
       if (q && !this.searchText(row).includes(q)) return false;
       return (f.filters ?? []).every((filter) => this.rowMatches(row, filter));
     });
-    return f.sort ? this.sorted(matched, f.sort) : matched;
+    return f.sort ? this.sorted(matched, f.sort) : this.defaultSorted(matched);
+  }
+
+  private defaultSorted(rows: MonthlyMisListRow[]): MonthlyMisListRow[] {
+    const rank = MonthlyMisService.STATUS_RANK;
+    return [...rows].sort((a, b) => {
+      const byStatus = (rank[a.status] ?? 9) - (rank[b.status] ?? 9);
+      if (byStatus !== 0) return byStatus;
+      const byMonth = b.month.localeCompare(a.month);
+      if (byMonth !== 0) return byMonth;
+      return a.plant.name.localeCompare(b.plant.name);
+    });
   }
 
   private searchText(row: MonthlyMisListRow): string {
@@ -439,11 +531,14 @@ export class MonthlyMisService {
     if (field === 'plant') return row.plant.name;
     if (field === 'month') return `${formatMonthYear(row.month)} ${row.month}`;
     if (field === 'enteredBy') return row.enteredBy;
+    if (field === 'approvedBy') return row.approvedBy ?? '';
+    if (field === 'returnReason') return row.returnReason ?? '';
     return '';
   }
 
   /** Calendar day in India, so a date filter matches the day shown on screen. */
-  private istDay(iso: string): string {
+  private istDay(iso: string | null): string {
+    if (!iso) return '';
     const t = new Date(iso).getTime();
     if (Number.isNaN(t)) return '';
     return new Date(t + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -452,6 +547,12 @@ export class MonthlyMisService {
   private rowMatches(row: MonthlyMisListRow, f: GridFilter): boolean {
     const def = MONTHLY_MIS_GRID_FIELDS[f.field as MonthlyMisGridField];
     if (!def) return true;
+    if (def.kind === 'enum') {
+      const value = f.field === 'status' ? row.status : '';
+      if (f.op === 'in') return (f.values ?? []).includes(value);
+      if (f.op === 'equals') return value === (f.value ?? '');
+      return true;
+    }
     if (def.kind === 'number') {
       return gridNumberMatches(this.numberCell(row, f.field as MonthlyMisGridField), f, def.scale ?? 0);
     }
@@ -478,7 +579,11 @@ export class MonthlyMisService {
     const field = sort.field as MonthlyMisGridField;
     const def = MONTHLY_MIS_GRID_FIELDS[field];
     const dir = sort.dir === 'asc' ? 1 : -1;
+    const rank = MonthlyMisService.STATUS_RANK;
     return [...rows].sort((a, b) => {
+      if (field === 'status') {
+        return ((rank[a.status] ?? 9) - (rank[b.status] ?? 9)) * dir;
+      }
       if (def.kind === 'number') {
         return compareNullableDecimal(
           this.numberCell(a, field),
@@ -497,8 +602,6 @@ export class MonthlyMisService {
     const scope = plantFilterMany(access, q.plantId, q.plantIds, NEED.view);
     const month = this.monthOf(q);
     return this.asActor(access, async (tx) => {
-      const { rows: all } = await this.filterRows(tx, scope, q);
-      const rows = this.narrow(all, q);
       const byStatus = await tx.monthlyMis.groupBy({
         by: ['status'],
         where: this.where(scope, q, false),
@@ -513,6 +616,24 @@ export class MonthlyMisService {
         draft: count('DRAFT'),
         notStarted: await this.notStarted(tx, scope, q.month),
       };
+
+      if (q.status === 'NOT_INITIATED') {
+        const { rows: all } = await this.listNotInitiated(tx, scope, q, month);
+        const rows = this.narrow(all, q);
+        const start = (q.page - 1) * q.pageSize;
+        return {
+          rows: rows.slice(start, start + q.pageSize),
+          total: rows.length,
+          page: q.page,
+          pageSize: q.pageSize,
+          month,
+          cards,
+          totals: totalsOf(rows),
+        };
+      }
+
+      const { rows: all } = await this.filterRows(tx, scope, q);
+      const rows = this.narrow(all, q);
       const start = (q.page - 1) * q.pageSize;
       return {
         rows: rows.slice(start, start + q.pageSize),

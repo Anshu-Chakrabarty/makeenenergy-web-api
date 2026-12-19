@@ -1,5 +1,6 @@
 import { bottlingDespatches, computeDailyMisDerived } from './daily-mis';
 import { cumulativeDailySummary } from './monthly-summary';
+import { auditEndDate } from './operations';
 import { plantEndDate } from './plant';
 
 /** The mockup's exact HPCL Yediyur 15-10-2026 record. */
@@ -99,6 +100,18 @@ describe('Cumulative Daily Summary (MMIS-R4)', () => {
     expect(s.totalProduction).toBe('0.000');
     expect(s.accuracyZeroAvg).toBe('0.00');
     expect(s.marketReturns).toBe('0');
+  });
+});
+
+describe('audit end date from frequency', () => {
+  it('ends the day before the same date after the frequency period', () => {
+    expect(auditEndDate('2026-12-18', 'MONTHS_3')).toBe('2027-03-17');
+    expect(auditEndDate('2026-12-18', 'MONTHS_12')).toBe('2027-12-17');
+    expect(auditEndDate('2026-12-18', 'YEARS_5')).toBe('2031-12-17');
+  });
+  it('clamps a start day that the target month does not have', () => {
+    expect(auditEndDate('2026-11-30', 'MONTHS_3')).toBe('2027-02-27');
+    expect(auditEndDate('2024-02-29', 'MONTHS_12')).toBe('2025-02-27');
   });
 });
 

@@ -16,7 +16,11 @@ import {
 import type { Request, Response } from 'express';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
-import { CurrentAccess, RequireModule } from '../../common/access/access.decorators';
+import {
+  AdminOnly,
+  CurrentAccess,
+  RequireModule,
+} from '../../common/access/access.decorators';
 import { sendFile } from '../../common/export/report-file';
 import { IdParamDto } from '../../common/pipes/params';
 import { SingleUpload, UPLOAD_BODY, requireFile } from '../../common/pipes/upload';
@@ -26,10 +30,12 @@ import {
   licenceExportSchema,
   licenceQuerySchema,
   licenceSaveSchema,
+  licenceSettingSchema,
   remindOptionsQuerySchema,
   type LicenceDetail,
   type LicenceItemOption,
   type LicencePage,
+  type LicenceSetting,
   type PersonOption,
 } from '../../shared';
 import type { ResolvedAccess } from '../access/access.service';
@@ -40,6 +46,7 @@ import { LicencesService } from './licences.service';
 class QueryDto extends createZodDto(licenceQuerySchema) {}
 class ExportDto extends createZodDto(licenceExportSchema) {}
 class SaveDto extends createZodDto(licenceSaveSchema) {}
+class SettingDto extends createZodDto(licenceSettingSchema) {}
 class ItemsDto extends createZodDto(z.object({ licenceType: z.enum(LICENCE_TYPES).optional() })) {}
 class RemindDto extends createZodDto(remindOptionsQuerySchema) {}
 class FileParamDto extends createZodDto(z.object({ id: z.uuid(), fileId: z.uuid() })) {}
@@ -69,6 +76,22 @@ export class LicencesController {
   ): Promise<void> {
     const { format, ...filter } = q;
     sendFile(res, await this.exports.table(access, filter, format, requestContext(req)));
+  }
+
+  @RequireModule('LICENCES', 'VIEW')
+  @Get('settings')
+  settings(@CurrentAccess() access: ResolvedAccess): Promise<LicenceSetting> {
+    return this.licences.settings(access);
+  }
+
+  @AdminOnly()
+  @Put('settings')
+  setSettings(
+    @CurrentAccess() access: ResolvedAccess,
+    @Body() body: SettingDto,
+    @Req() req: Request,
+  ): Promise<LicenceSetting> {
+    return this.licences.setSettings(access, body, requestContext(req));
   }
 
   @RequireModule('LICENCES', 'VIEW')

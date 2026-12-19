@@ -20,6 +20,8 @@ import {
   formatDate,
   istToday,
   lastDayOfMonth,
+  DEFAULT_LICENCE_SETTINGS,
+  isLicenceExpiredVisible,
   licenceStatus,
   monthOf,
   sumDecimals,
@@ -306,7 +308,8 @@ export class ReviewService {
 
   /**
    * Open Review pack / Review graph on a day that already has Approved Daily MIS.
-   * Prefer yesterday when it has Approved rows; otherwise the newest Approved day.
+   * Prefer yesterday when it has Approved rows; otherwise the newest Approved day
+   * on or before yesterday (never a future report date).
    */
   async preferred(
     access: ResolvedAccess,
@@ -316,6 +319,7 @@ export class ReviewService {
     return this.asActor(access, async (tx) => {
       const plantClause = scope.all ? {} : { plantId: { in: scope.plantIds } };
       const yesterday = this.defaultDate();
+      const thisMonth = monthOf(istToday());
       const [yesterdayCount, latestDaily, latestMonthly] = await Promise.all([
         tx.dailyMis.count({
           where: {
@@ -325,12 +329,20 @@ export class ReviewService {
           },
         }),
         tx.dailyMis.findFirst({
-          where: { ...plantClause, status: 'APPROVED' },
+          where: {
+            ...plantClause,
+            status: 'APPROVED',
+            reportDate: { lte: dayOf(yesterday) },
+          },
           orderBy: { reportDate: 'desc' },
           select: { reportDate: true },
         }),
         tx.monthlyMis.findFirst({
-          where: { ...plantClause, status: 'APPROVED' },
+          where: {
+            ...plantClause,
+            status: 'APPROVED',
+            month: { lte: dayOf(`${thisMonth}-01`) },
+          },
           orderBy: { month: 'desc' },
           select: { month: true },
         }),
@@ -434,24 +446,31 @@ export class ReviewService {
         filed = rows.filter((r) => r.status !== null).length;
       }
 
+      // Match Licences / Dashboard: statutory only, and expired only while still visible.
       const licences = await tx.licence.findMany({
-        where: { plantId: { in: ids } },
+        where: { plantId: { in: ids }, category: 'STATUTORY' },
         select: { frequency: true, startDate: true, endDate: true, remindBeforeDays: true },
       });
       let licencesDue = 0;
       let licencesExpired = 0;
       for (const l of licences) {
+        const endDate = isoDayOrNull(l.endDate);
         const s = licenceStatus(
           {
             frequency: l.frequency,
             startDate: isoDayOrNull(l.startDate),
-            endDate: isoDayOrNull(l.endDate),
+            endDate,
             remindBeforeDays: l.remindBeforeDays,
           },
           to,
         );
         if (s === 'DUE') licencesDue += 1;
-        else if (s === 'EXPIRED') licencesExpired += 1;
+        else if (
+          s === 'EXPIRED' &&
+          isLicenceExpiredVisible(endDate, to, DEFAULT_LICENCE_SETTINGS.expiredVisibleDays)
+        ) {
+          licencesExpired += 1;
+        }
       }
 
       const summaryFrom =

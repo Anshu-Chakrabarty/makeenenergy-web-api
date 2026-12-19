@@ -15,9 +15,15 @@ import {
   type EquipmentType,
 } from '../enums';
 import { financialYearOf, isIsoDate, istToday } from '../ist';
-import { CHECK_STATUSES, LICENCE_STATUSES, OBSERVATION_URGENCIES } from '../rules/operations';
+import {
+  CHECK_STATUSES,
+  LICENCE_STATUSES,
+  OBSERVATION_URGENCIES,
+  auditEndDate,
+} from '../rules/operations';
 import { FIELD_MESSAGES, decimalValue, intValue, textValue } from './field-values';
 import { gridQueryShape, type GridFieldMap } from './grid';
+import { lastExactThreeMonthsRange } from './insights';
 
 export const OPERATIONS_MESSAGES = {
   plantNameRequired: 'Enter the plant name.',
@@ -36,10 +42,20 @@ export const OPERATIONS_MESSAGES = {
   fyDuplicate: 'Each year can appear only once in this list.',
   headingRequired: 'Enter a heading.',
   auditNotFound: 'Audit not found.',
+  auditPlantRequired: 'Select a plant.',
+  auditTypeRequired: 'Select an audit type.',
+  auditFrequencyRequired: 'Select an audit frequency.',
   recommendationsRequired: 'Enter the total number of recommendations.',
+  recommendationsWhole: 'Enter a whole number of recommendations.',
+  recommendationsNonnegative: 'The total number of recommendations cannot be negative.',
+  recommendationsTooLarge: 'Enter 100,000 or fewer recommendations.',
   startRequired: 'Enter the start date (dd-mm-yyyy).',
+  startInvalid: 'Enter a valid start date (dd-mm-yyyy).',
   endRequired: 'Enter the end date (dd-mm-yyyy).',
+  endInvalid: 'Enter a valid end date (dd-mm-yyyy).',
   endBeforeStart: 'The end date cannot be before the start date.',
+  endDateFromFrequency: 'The end date is set from the start date and frequency.',
+  dateOutsideWindow: 'Choose a date within the last 3 months, up to today.',
   revisedBeforeTarget: 'The revised target date cannot be before the target date.',
   observationNotFound: 'This observation no longer exists. Reload the audit.',
   licenceNotFound: 'License not found.',
@@ -48,18 +64,20 @@ export const OPERATIONS_MESSAGES = {
   itemWrongType: 'This title / item does not belong to the chosen license type.',
   remindRequired: 'Enter the number of days (0 or more).',
   remindUsersRequired: 'Select at least one person to remind.',
+  dueRemindRequired: 'Enter the Due remind-before days (0–3650).',
+  expiredVisibleRequired: 'Enter how many days Expired rows stay visible (0–3650).',
   stale: 'Someone else saved this record. Reload it and try again.',
   fileType: 'Upload a PDF, JPG, PNG or XLSX file of at most 10 MB.',
   imageType: 'Upload a JPG or PNG image of at most 10 MB.',
 } as const;
 
 const required = (message: string) => z.string({ error: message }).trim().min(1, message);
-const isoDate = (message: string) =>
+const isoDate = (message: string, invalidMessage: string = FIELD_MESSAGES.dateInvalid) =>
   z
     .string({ error: message })
     .trim()
     .min(1, message)
-    .refine((v) => isIsoDate(v), FIELD_MESSAGES.dateInvalid);
+    .refine((v) => isIsoDate(v), invalidMessage);
 const optionalDate = () =>
   z
     .string()
@@ -86,6 +104,31 @@ export function financialYearOptions(today: string = istToday()): string[] {
   return [0, 1, 2, 3, 4, 5].map(
     (i) => `${String(start - i)}-${String((start - i + 1) % 100).padStart(2, '0')}`,
   );
+}
+
+function fyLabel(startYear: number): string {
+  return `${String(startYear)}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+}
+
+/**
+ * Audit FY filter: every year from the earliest FY in the loaded data through the current FY
+ * (and any later FY already stored), newest first. A fresh database starts at its own first FY.
+ */
+export function financialYearOptionsFromData(
+  earliestFy: string | null | undefined,
+  latestFy: string | null | undefined = null,
+  today: string = istToday(),
+): string[] {
+  const currentStart = Number(financialYearOf(today).slice(0, 4));
+  const dataStart =
+    earliestFy && isFinancialYear(earliestFy) ? Number(earliestFy.slice(0, 4)) : currentStart;
+  const dataEnd =
+    latestFy && isFinancialYear(latestFy) ? Number(latestFy.slice(0, 4)) : currentStart;
+  const end = Math.max(currentStart, dataEnd);
+  const start = Math.min(dataStart, end);
+  const years: string[] = [];
+  for (let year = end; year >= start; year -= 1) years.push(fyLabel(year));
+  return years;
 }
 
 const fy = () =>
@@ -232,21 +275,49 @@ function checkDates(
 export const auditSaveSchema = z
   .object({
     version: z.number().int().min(1).optional(),
-    plantId: z.uuid({ error: FIELD_MESSAGES.plantRequired }),
-    auditType: z.enum(AUDIT_TYPES, { error: FIELD_MESSAGES.option }),
-    frequency: z.enum(AUDIT_FREQUENCIES, { error: FIELD_MESSAGES.option }),
+    plantId: z.uuid({ error: OPERATIONS_MESSAGES.auditPlantRequired }),
+    auditType: z.enum(AUDIT_TYPES, { error: OPERATIONS_MESSAGES.auditTypeRequired }),
+    frequency: z.enum(AUDIT_FREQUENCIES, { error: OPERATIONS_MESSAGES.auditFrequencyRequired }),
     fy: fy().refine((v) => financialYearOptions().includes(v), OPERATIONS_MESSAGES.fyInvalid),
     totalRecommendations: z.coerce
       .number({ error: OPERATIONS_MESSAGES.recommendationsRequired })
-      .int(FIELD_MESSAGES.whole)
-      .min(0, FIELD_MESSAGES.negative)
-      .max(100_000, FIELD_MESSAGES.tooLarge),
-    startDate: isoDate(OPERATIONS_MESSAGES.startRequired),
-    endDate: isoDate(OPERATIONS_MESSAGES.endRequired),
+      .int(OPERATIONS_MESSAGES.recommendationsWhole)
+      .min(0, OPERATIONS_MESSAGES.recommendationsNonnegative)
+      .max(100_000, OPERATIONS_MESSAGES.recommendationsTooLarge),
+    startDate: isoDate(OPERATIONS_MESSAGES.startRequired, OPERATIONS_MESSAGES.startInvalid),
+    endDate: isoDate(OPERATIONS_MESSAGES.endRequired, OPERATIONS_MESSAGES.endInvalid),
     observations: z.array(observationSchema).max(500).default([]),
   })
   .superRefine((v, ctx) => {
     checkDates(v, ctx);
+    // New audits only (no version): Start must sit in the last-3-months window through today.
+    // End date is the frequency period from that start, so it may fall after today.
+    // Existing audits keep their historical dates so edits do not break.
+    if (v.version === undefined) {
+      const window = lastExactThreeMonthsRange();
+      if (v.startDate < window.from || v.startDate > window.to) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['startDate'],
+          message: OPERATIONS_MESSAGES.dateOutsideWindow,
+        });
+      }
+      if (v.endDate !== auditEndDate(v.startDate, v.frequency)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['endDate'],
+          message: OPERATIONS_MESSAGES.endDateFromFrequency,
+        });
+      }
+      const allowedFy = new Set([financialYearOf(window.from), financialYearOf(window.to)]);
+      if (!allowedFy.has(v.fy)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['fy'],
+          message: OPERATIONS_MESSAGES.fyInvalid,
+        });
+      }
+    }
     v.observations.forEach((o, i) => {
       if (o.targetDate && o.revisedTargetDate && o.revisedTargetDate < o.targetDate)
         ctx.addIssue({
@@ -294,7 +365,7 @@ export const auditExportSchema = auditQuerySchema
 export const licenceSaveSchema = z
   .object({
     version: z.number().int().min(1).optional(),
-    plantId: z.uuid({ error: FIELD_MESSAGES.plantRequired }),
+    plantId: z.uuid({ error: OPERATIONS_MESSAGES.auditPlantRequired }),
     licenceType: z.enum(LICENCE_TYPES, { error: FIELD_MESSAGES.option }),
     itemId: z.uuid({ error: OPERATIONS_MESSAGES.itemRequired }),
     docRef: textValue(80),
@@ -356,6 +427,21 @@ export const licenceExportSchema = licenceQuerySchema
   .extend({ format: z.enum(['xlsx', 'pdf']) });
 
 export const remindOptionsQuerySchema = z.object({ plantId: z.uuid() });
+
+/** Admin settings for License Due window and Expired row visibility. */
+export const licenceSettingSchema = z.object({
+  dueRemindBeforeDays: z.coerce
+    .number({ error: OPERATIONS_MESSAGES.dueRemindRequired })
+    .int(OPERATIONS_MESSAGES.dueRemindRequired)
+    .min(0, OPERATIONS_MESSAGES.dueRemindRequired)
+    .max(3650, FIELD_MESSAGES.atMost(3650)),
+  expiredVisibleDays: z.coerce
+    .number({ error: OPERATIONS_MESSAGES.expiredVisibleRequired })
+    .int(OPERATIONS_MESSAGES.expiredVisibleRequired)
+    .min(0, OPERATIONS_MESSAGES.expiredVisibleRequired)
+    .max(3650, FIELD_MESSAGES.atMost(3650)),
+});
+export type LicenceSetting = z.infer<typeof licenceSettingSchema>;
 
 // ───────────────────────────────────────────── Review Check (RC-1…RC-3)
 

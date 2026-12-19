@@ -34,13 +34,18 @@ export const EXCEPTION_STATUS_LABEL: Record<ExceptionRowStatus, string> = {
 const COLUMNS: readonly ReportColumn<DailyExceptionListRow>[] = [
   { header: 'Plant', width: 22, value: (r) => r.plant.name },
   { header: 'Date', width: 12, value: (r) => formatDate(r.reportDate) },
+  { header: 'Entered by', width: 16, value: (r) => r.enteredBy },
+  {
+    header: 'Waiting for',
+    width: 16,
+    value: (r) => (r.status === 'COMPLETED' ? null : r.plantManager),
+  },
+  { header: 'Status', width: 13, value: (r) => EXCEPTION_STATUS_LABEL[r.status] },
   {
     header: 'Problem highlight',
     width: 48,
     value: (r) => r.problemHighlight ?? (r.lapseNote ? `Note: ${r.lapseNote}` : null),
   },
-  { header: 'Status', width: 13, value: (r) => EXCEPTION_STATUS_LABEL[r.status] },
-  { header: 'Entered by', width: 16, value: (r) => r.enteredBy },
   {
     header: 'Last modified (IST)',
     width: 20,

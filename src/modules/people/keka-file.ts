@@ -93,7 +93,10 @@ function headerMap(headers: readonly string[]): Map<number, keyof KekaRawRow> {
     if (key !== null && ![...map.values()].includes(key)) map.set(i, key);
   });
   const found = new Set(map.values());
-  const missing = KEKA_COLUMNS.filter((c) => !found.has(c.key)).map((c) => c.header);
+  // Department is optional — missing values map to Facility Management on parse.
+  const missing = KEKA_COLUMNS.filter(
+    (c) => c.key !== 'department' && !found.has(c.key),
+  ).map((c) => c.header);
   if (missing.length > 0)
     throw badFile(PEOPLE_MESSAGES.missingColumns, { missingColumns: missing });
   return map;

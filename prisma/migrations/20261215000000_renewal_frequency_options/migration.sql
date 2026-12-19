@@ -1,0 +1,9 @@
+-- Add expanded RenewalFrequency enum values for the License form.
+ALTER TYPE "RenewalFrequency" ADD VALUE IF NOT EXISTS 'DAILY';
+ALTER TYPE "RenewalFrequency" ADD VALUE IF NOT EXISTS 'WEEKLY';
+ALTER TYPE "RenewalFrequency" ADD VALUE IF NOT EXISTS 'BI_WEEKLY';
+ALTER TYPE "RenewalFrequency" ADD VALUE IF NOT EXISTS 'FOUR_MONTHS';
+ALTER TYPE "RenewalFrequency" ADD VALUE IF NOT EXISTS 'YEARS_2';
+ALTER TYPE "RenewalFrequency" ADD VALUE IF NOT EXISTS 'YEARS_3';
+ALTER TYPE "RenewalFrequency" ADD VALUE IF NOT EXISTS 'YEARS_4';
+ALTER TYPE "RenewalFrequency" ADD VALUE IF NOT EXISTS 'YEARS_5';

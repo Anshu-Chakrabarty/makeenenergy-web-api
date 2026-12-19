@@ -100,6 +100,15 @@ const listSelect = {
   updatedAt: true,
   plantId: true,
   plant: { select: { id: true, name: true, code: true } },
+  updatedAt: true,
+  plant: {
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      manager: { select: { id: true, name: true } },
+    },
+  },
 } as const satisfies Prisma.DailyMisSelect;
 type ListRecord = Prisma.DailyMisGetPayload<{ select: typeof listSelect }>;
 
@@ -128,6 +137,14 @@ const DEFAULT_ORDER: readonly Prisma.DailyMisOrderByWithRelationInput[] = [
   { plant: { name: 'asc' } },
   { createdAt: 'desc' },
 ];
+
+/** Status order for the Daily MIS table (Draft → Pending → Returned → Approved). */
+const STATUS_SORT_RANK: Record<ReportStatus, number> = {
+  DRAFT: 0,
+  PENDING: 1,
+  RETURNED: 2,
+  APPROVED: 3,
+};
 
 /**
  * Grid fields stored as columns. `bottlingDespatches` is derived (F11 + F13), so its filter and
@@ -232,11 +249,18 @@ export class DailyMisService {
       GRID_COLUMNS,
     ) as Prisma.DailyMisWhereInput[];
     if (f.q) and.push(this.search(f.q));
+    const reportStatus =
+      withStatus && f.status && f.status !== 'NOT_INITIATED' ? f.status : undefined;
+    const pendingStatuses =
+      withStatus && f.pending === true && !f.status
+        ? (['DRAFT', 'PENDING', 'RETURNED'] as ReportStatus[])
+        : undefined;
     const base: Prisma.DailyMisWhereInput = {
       ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
       ...(dateRange ? { reportDate: dateRange } : {}),
       plant: { deletedAt: null },
-      ...(withStatus && f.status ? { status: f.status } : {}),
+      ...(reportStatus ? { status: reportStatus } : {}),
+      ...(pendingStatuses ? { status: { in: pendingStatuses } } : {}),
       ...(and.length > 0 ? { AND: and } : {}),
     };
     const derived = filters.filter((x) => x.field === 'bottlingDespatches');
@@ -261,6 +285,20 @@ export class DailyMisService {
     };
   }
 
+  /** Fetch `listSelect` rows preserving the caller's ordered `ids` slice. */
+  private async fetchOrderedByIds(tx: Tx, ids: readonly string[]): Promise<ListRecord[]> {
+    if (ids.length === 0) return [];
+    const records = await tx.dailyMis.findMany({
+      where: { id: { in: [...ids] } },
+      select: listSelect,
+    });
+    const byId = new Map(records.map((r) => [r.id, r]));
+    return ids.flatMap((id) => {
+      const r = byId.get(id);
+      return r ? [r] : [];
+    });
+  }
+
   /** Rows of the filter in the grid's order; `take` undefined = all (download). */
   private async ordered(
     tx: Tx,
@@ -269,12 +307,26 @@ export class DailyMisService {
     skip: number,
     take: number | undefined,
   ): Promise<ListRecord[]> {
+    if (sort === undefined || sort.field === 'status') {
+      const dir = sort?.dir === 'desc' ? -1 : 1;
+      const all = await tx.dailyMis.findMany({
+        where,
+        select: { id: true, status: true },
+        orderBy: [...DEFAULT_ORDER],
+      });
+      const ids = all
+        .sort((a, b) => (STATUS_SORT_RANK[a.status] - STATUS_SORT_RANK[b.status]) * dir)
+        .slice(skip, take === undefined ? undefined : skip + take)
+        .map((r) => r.id);
+      return this.fetchOrderedByIds(tx, ids);
+    }
+
     const orderBy = gridOrderBy(sort, GRID_COLUMNS, DEFAULT_ORDER);
-    if (orderBy !== null || sort === undefined) {
+    if (orderBy !== null) {
       return tx.dailyMis.findMany({
         where,
         select: listSelect,
-        orderBy: orderBy ?? [...DEFAULT_ORDER],
+        orderBy,
         skip,
         ...(take === undefined ? {} : { take }),
       });
@@ -290,15 +342,7 @@ export class DailyMisService {
       .sort((a, b) => compareNullableDecimal(a.v, b.v, 3, sort.dir))
       .slice(skip, take === undefined ? undefined : skip + take)
       .map((r) => r.id);
-    const records = await tx.dailyMis.findMany({
-      where: { id: { in: ids } },
-      select: listSelect,
-    });
-    const byId = new Map(records.map((r) => [r.id, r]));
-    return ids.flatMap((id) => {
-      const r = byId.get(id);
-      return r ? [r] : [];
-    });
+    return this.fetchOrderedByIds(tx, ids);
   }
 
   private async names(tx: Tx, ids: readonly (string | null)[]): Promise<Map<string, string>> {
@@ -366,7 +410,7 @@ export class DailyMisService {
     const approved = r.status === 'APPROVED';
     return {
       id: r.id,
-      plant: r.plant,
+      plant: { id: r.plant.id, name: r.plant.name, code: r.plant.code },
       reportDate: iso(r.reportDate),
       physicalStock: fixed(r.physicalStock, 3),
       bottlingDespatches: despatch,
@@ -389,6 +433,8 @@ export class DailyMisService {
             : who(r.enteredById),
       approvedBy: approved ? who(r.approvedById) : null,
       approvedAt: approved && r.approvedAt ? r.approvedAt.toISOString() : null,
+      approvedBy: r.approvedById ? (names.get(r.approvedById) ?? '—') : null,
+      plantManager: r.plant.manager?.name ?? null,
       updatedAt: r.updatedAt.toISOString(),
     };
   }
@@ -442,19 +488,87 @@ export class DailyMisService {
         FROM plants p
         CROSS JOIN LATERAL generate_series(GREATEST(${from}::date, p.start_date), ${end}::date, interval '1 day') AS d(day)
        WHERE p.deleted_at IS NULL
+         AND p.status = 'WORKING'
          AND (${ids}::uuid[] IS NULL OR p.id = ANY(${ids}::uuid[]))
          AND NOT EXISTS (
            SELECT 1 FROM daily_mis m WHERE m.plant_id = p.id AND m.report_date = d.day::date)`;
     return rows[0]?.n ?? 0;
   }
 
+  /** Synthetic Pending Reports rows for plant-days with no Daily MIS. */
+  private async listNotInitiated(
+    tx: Tx,
+    scope: PlantScope,
+    q: DailyMisQuery,
+    from: string,
+    to: string,
+  ): Promise<{ rows: DailyMisListRow[]; total: number }> {
+    const end = to < istToday() ? to : istToday();
+    if (end < from) return { rows: [], total: 0 };
+    const ids = scope.all ? null : scope.plantIds;
+    if (ids !== null && ids.length === 0) return { rows: [], total: 0 };
+    const term = q.q?.trim() ? q.q.trim().toLowerCase() : null;
+    const offset = (q.page - 1) * q.pageSize;
+    const base = Prisma.sql`
+      SELECT p.id AS plant_id, p.name::text AS plant_name, p.code::text AS plant_code,
+             u.name::text AS manager_name, d.day::date AS day
+        FROM plants p
+        JOIN users u ON u.id = p.manager_id
+        CROSS JOIN LATERAL generate_series(GREATEST(${from}::date, p.start_date), ${end}::date, interval '1 day') AS d(day)
+       WHERE p.deleted_at IS NULL
+         AND p.status = 'WORKING'
+         AND (${ids}::uuid[] IS NULL OR p.id = ANY(${ids}::uuid[]))
+         AND NOT EXISTS (
+           SELECT 1 FROM daily_mis m WHERE m.plant_id = p.id AND m.report_date = d.day::date)`;
+    const countRows = await tx.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM (${base}) r
+       WHERE (${term}::text IS NULL
+          OR lower(r.plant_name) LIKE ${'%' + (term ?? '') + '%'}
+          OR lower(r.plant_code) LIKE ${'%' + (term ?? '') + '%'})`;
+    const total = countRows[0]?.n ?? 0;
+    const raw = await tx.$queryRaw<
+      {
+        plant_id: string;
+        plant_name: string;
+        plant_code: string;
+        manager_name: string;
+        day: Date;
+      }[]
+    >`
+      SELECT * FROM (${base}) r
+       WHERE (${term}::text IS NULL
+          OR lower(r.plant_name) LIKE ${'%' + (term ?? '') + '%'}
+          OR lower(r.plant_code) LIKE ${'%' + (term ?? '') + '%'})
+       ORDER BY r.day DESC, r.plant_name ASC
+       LIMIT ${q.pageSize} OFFSET ${offset}`;
+    return {
+      total,
+      rows: raw.map((r) => ({
+        id: null,
+        plant: { id: r.plant_id, name: r.plant_name, code: r.plant_code },
+        reportDate: iso(r.day),
+        physicalStock: null,
+        bottlingDespatches: null,
+        cylFilled142: null,
+        cylFilled19: null,
+        cylFilledOther: null,
+        carouselsOperated: null,
+        stockGainLoss: null,
+        accuracyZero: null,
+        status: 'NOT_INITIATED',
+        returnReason: null,
+        enteredBy: '—',
+        approvedBy: null,
+        plantManager: r.manager_name,
+        updatedAt: null,
+      })),
+    };
+  }
+
   async list(access: ResolvedAccess, q: DailyMisQuery): Promise<DailyMisPage> {
     const scope = plantFilterMany(access, q.plantId, q.plantIds, NEED.view);
     const { from, to } = this.range(q);
     return this.asActor(access, async (tx) => {
-      const where = await this.where(tx, scope, q, true);
-      const records = await this.ordered(tx, where, q.sort, (q.page - 1) * q.pageSize, q.pageSize);
-      const total = await tx.dailyMis.count({ where });
       const byStatus = await tx.dailyMis.groupBy({
         by: ['status'],
         where: await this.where(tx, scope, q, false),
@@ -469,7 +583,38 @@ export class DailyMisService {
         draft: count('DRAFT'),
         notInitiated: await this.notInitiated(tx, scope, from, to),
       };
+
+      if (q.status === 'NOT_INITIATED') {
+        const { rows, total } = await this.listNotInitiated(tx, scope, q, from, to);
+        return {
+          rows,
+          total,
+          page: q.page,
+          pageSize: q.pageSize,
+          from,
+          to,
+          cards,
+          totals: {
+            rows: total,
+            bottlingDespatches: '0.000',
+            cylFilled142: 0,
+            cylFilled19: 0,
+            cylFilledOther: 0,
+            carouselsOperated: 0,
+            stockGainLoss: '0.000',
+            accuracyZeroAverage: null,
+          },
+        };
+      }
+
+      const where = await this.where(tx, scope, q, true);
+      const records = await this.ordered(tx, where, q.sort, (q.page - 1) * q.pageSize, q.pageSize);
+      const total = await tx.dailyMis.count({ where });
       const totals = await this.totals(tx, where);
+      const names = await this.names(
+        tx,
+        records.flatMap((r) => [r.enteredById, r.approvedById]),
+      );
       return {
         rows: await this.listRows(tx, records),
         total,
@@ -508,6 +653,10 @@ export class DailyMisService {
       }
       const records = await this.ordered(tx, where, f.sort, 0, undefined);
       const rows = await this.listRows(tx, records);
+      const names = await this.names(
+        tx,
+        records.flatMap((r) => [r.enteredById, r.approvedById]),
+      );
       const { from } = this.range(f);
       const selectedIds = selectedPlantIds(f.plantId, f.plantIds);
       const plants =

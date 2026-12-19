@@ -23,7 +23,7 @@ import {
   formatDate,
   formatMonthYear,
   istToday,
-  lastThreeMonthsRange,
+  lastExactThreeMonthsRange,
   monthOf,
   type DailyExceptionBody,
   type DailyExceptionCards,
@@ -84,6 +84,7 @@ interface RawRow {
   status: ExceptionRowStatus;
   problem_highlight: string | null;
   entered_by_id: string | null;
+  manager_name: string | null;
   updated_at: Date | null;
   note: string | null;
 }
@@ -127,6 +128,10 @@ export class DailyExceptionsService {
     if (c.status === 'PENDING' && c.highlight) {
       const plant = await tx.plant.findUnique({ where: { id: plantId }, select: { name: true } });
       const name = plant?.name ?? 'the plant';
+      const audience = await this.notices.recipientsForEvent(tx, 'EXCEPTION_RAISED', {
+        plantId,
+        plantName: name,
+      });
       await this.notices.notify(tx, {
         category: 'SYSTEM',
         event: 'EXCEPTION_RAISED',
@@ -135,10 +140,10 @@ export class DailyExceptionsService {
         senderId: access.userId,
         plantId,
         link: { entity: 'daily_exception', id },
-        recipients: await this.notices.plantManagers(tx, plantId),
+        recipients: audience.ids,
         canAcknowledge: true,
         dedupeKey: `exception-raised:${id}:${keyHash(c.highlight)}`,
-        sentTo: `Plant Manager, ${name}`,
+        sentTo: audience.sentTo,
       });
     } else if (c.status === 'COMPLETED') {
       // Same EXCEPTION_RAISED switch as flagged lines — so turning Daily Exception off
@@ -146,6 +151,10 @@ export class DailyExceptionsService {
       const plant = await tx.plant.findUnique({ where: { id: plantId }, select: { name: true } });
       const name = plant?.name ?? 'the plant';
       const period = formatDate(reportDate);
+      const audience = await this.notices.recipientsForEvent(tx, 'EXCEPTION_RAISED', {
+        plantId,
+        plantName: name,
+      });
       await this.notices.notify(tx, {
         category: 'SYSTEM',
         event: 'EXCEPTION_RAISED',
@@ -154,10 +163,10 @@ export class DailyExceptionsService {
         senderId: access.userId,
         plantId,
         link: { entity: 'daily_exception', id },
-        recipients: await this.notices.plantManagers(tx, plantId),
+        recipients: audience.ids,
         canAcknowledge: true,
         dedupeKey: `exception-submitted:${id}`,
-        sentTo: `Plant Manager, ${name}`,
+        sentTo: audience.sentTo,
       });
     }
   }
@@ -171,7 +180,7 @@ export class DailyExceptionsService {
    * dates (caption still shows the 3-month window).
    */
   range(f: DailyExceptionFilter): { from: string; to: string } {
-    const window = lastThreeMonthsRange();
+    const window = lastExactThreeMonthsRange();
     if (f.from === undefined && f.to === undefined) return window;
     const to = f.to ?? (f.from && f.from > window.to ? f.from : window.to);
     const from = f.from ?? (to < window.to ? to : window.from);
@@ -184,9 +193,10 @@ export class DailyExceptionsService {
     return Prisma.sql`
       SELECT p.id AS plant_id, p.name::text AS plant_name, p.code::text AS plant_code,
              e.report_date::date AS day, e.id, e.status::text AS status, e.problem_highlight,
-             e.entered_by_id, e.updated_at, NULL::text AS note
+             e.entered_by_id, u.name::text AS manager_name, e.updated_at, NULL::text AS note
         FROM daily_exceptions e
         JOIN plants p ON p.id = e.plant_id AND p.deleted_at IS NULL AND p.status = 'WORKING'
+        LEFT JOIN users u ON u.id = p.manager_id
        WHERE e.status IN ('PENDING', 'PARTIAL')
          AND (${status}::text IS NULL OR e.status = ${status}::text)
          AND (${ids}::uuid[] IS NULL OR p.id = ANY(${ids}::uuid[]))`;
@@ -215,11 +225,12 @@ export class DailyExceptionsService {
     return Prisma.sql`
       SELECT p.id AS plant_id, p.name::text AS plant_name, p.code::text AS plant_code, d.day::date AS day,
              e.id, COALESCE(e.status::text, 'NOT_INITIATED') AS status, e.problem_highlight,
-             e.entered_by_id, e.updated_at, n.note
+             e.entered_by_id, u.name::text AS manager_name, e.updated_at, n.note
         FROM plants p
         CROSS JOIN LATERAL generate_series(GREATEST(${from}::date, p.start_date), ${end}::date,
                                            interval '1 day') AS d(day)
         LEFT JOIN daily_exceptions e ON e.plant_id = p.id AND e.report_date = d.day::date
+        LEFT JOIN users u ON u.id = p.manager_id
         LEFT JOIN lapse_notes n ON n.plant_id = p.id AND n.date = d.day::date AND e.id IS NULL
        WHERE p.deleted_at IS NULL AND p.status = 'WORKING'
          AND (${ids}::uuid[] IS NULL OR p.id = ANY(${ids}::uuid[]))`;
@@ -243,6 +254,7 @@ export class DailyExceptionsService {
       problemHighlight: r.problem_highlight,
       status: r.status,
       enteredBy: r.entered_by_id ? (names.get(r.entered_by_id) ?? '—') : null,
+      plantManager: r.manager_name,
       updatedAt: r.updated_at?.toISOString() ?? null,
       lapseNote: r.note,
     };
@@ -376,7 +388,7 @@ export class DailyExceptionsService {
   ): Promise<DailyExceptionFilter> {
     if (f.from !== undefined || f.to !== undefined) return f;
     if (f.status === 'PENDING' || f.status === 'PARTIAL') return f;
-    const window = lastThreeMonthsRange();
+    const window = lastExactThreeMonthsRange();
     return { ...f, from: window.from, to: window.to };
   }
 

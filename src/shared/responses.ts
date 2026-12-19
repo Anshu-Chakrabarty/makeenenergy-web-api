@@ -9,6 +9,7 @@ import type { Action, Capability, Module, ModuleSetting } from './access';
 import type {
   AuditFrequency,
   AuditType,
+  Department,
   EquipmentType,
   ExceptionStatus,
   LicenceCategory,
@@ -116,6 +117,7 @@ export interface PersonRow {
   /** Masked (SEC-12). */
   aadhaar: string | null;
   designation: string;
+  department: Department;
   photoUrl: string | null;
   plants: { id: string; name: string; code: string; role: RoleRef }[];
   /** Base role (non-plant screens, D-11). */
@@ -210,7 +212,8 @@ export interface PersonRef {
 
 /** One row of the Daily MIS table (DMIS-T1…T11). Decimals are fixed-decimal strings. */
 export interface DailyMisListRow {
-  id: string;
+  /** Null for a Not initiated plant-day (nothing saved). */
+  id: string | null;
   plant: PlantRef;
   /** ISO date `yyyy-MM-dd`. */
   reportDate: string;
@@ -230,7 +233,7 @@ export interface DailyMisListRow {
   stockGainLoss: string | null;
   /** F39 */
   accuracyZero: string | null;
-  status: ReportStatus;
+  status: ReportStatus | 'NOT_INITIATED';
   /** Set when the row was returned. Null on every other status. */
   returnReason: string | null;
   enteredBy: string;
@@ -245,6 +248,12 @@ export interface DailyMisListRow {
   approvedAt: string | null;
   /** Last modified (instant). */
   updatedAt: string;
+  /** Approver name when Approved; otherwise null. */
+  approvedBy: string | null;
+  /** Plant manager name for this plant (Waiting for on Pending rows). */
+  plantManager: string | null;
+  /** Last modified (instant). Null for Not initiated. */
+  updatedAt: string | null;
 }
 
 /**
@@ -349,7 +358,8 @@ export interface ApprovalQueueItem {
 
 /** One row of the Monthly MIS table (MMIS-T1…T11, D-16). */
 export interface MonthlyMisListRow {
-  id: string;
+  /** Null for a Not initiated plant-month (nothing saved). */
+  id: string | null;
   plant: PlantRef;
   /** `yyyy-MM`. */
   month: string;
@@ -365,9 +375,14 @@ export interface MonthlyMisListRow {
   cylinderDespatches: string;
   /** S9 */
   ttLoading: string;
-  status: ReportStatus;
+  status: ReportStatus | 'NOT_INITIATED';
+  returnReason: string | null;
   enteredBy: string;
-  updatedAt: string;
+  approvedBy: string | null;
+  /** Plant manager name for this plant (Waiting for on Pending rows). */
+  plantManager: string | null;
+  /** Null for Not initiated. */
+  updatedAt: string | null;
 }
 
 /** Totals of the whole filter — the footer and the download print exactly these (D-87). */
@@ -460,6 +475,8 @@ export interface DailyExceptionListRow {
   problemHighlight: string | null;
   status: ExceptionRowStatus;
   enteredBy: string | null;
+  /** Plant manager name for this plant (Waiting for while the exception day is still open). */
+  plantManager: string | null;
   updatedAt: string | null;
   /** Short plant note for a missed day (DEX-S7). */
   lapseNote: string | null;
@@ -630,7 +647,11 @@ export interface AuditCards {
   overdue: number;
 }
 
-export type AuditPage = Page<AuditRow> & { cards: AuditCards };
+export type AuditPage = Page<AuditRow> & {
+  cards: AuditCards;
+  /** FY labels from the earliest audit in scope through the current FY, newest first. */
+  fyOptions: string[];
+};
 
 export interface ObservationView {
   id: string;
@@ -783,6 +804,13 @@ export interface EventConfigRow {
   channel: string;
   /** The password OTP cannot be switched off (sign-in depends on it). */
   locked: boolean;
+  /** Admin can choose the audience (MIS, Daily Exception, License, Audit). */
+  recipientConfigurable: boolean;
+  recipientAllRoles: boolean;
+  recipientRoleIds: string[];
+  recipientUserIds: string[];
+  /** License only: also notify the remind list stored on each licence. */
+  includeRemindList: boolean;
   updatedBy: PersonRef | null;
   updatedAt: string | null;
 }

@@ -26,6 +26,13 @@ enum LoginStatus {
   INACTIVE
 }
 
+/// KEKA department used on Employee Directory filters (Facility / Service / Helpdesk).
+enum Department {
+  FACILITY_MANAGEMENT
+  SERVICE_MANAGEMENT
+  HELPDESK
+}
+
 enum Module {
   DASHBOARD
   DAILY_MIS
@@ -185,10 +192,18 @@ enum LicenceType {
 }
 
 enum RenewalFrequency {
+  DAILY
+  WEEKLY
+  BI_WEEKLY
   MONTHLY
   QUARTERLY
+  FOUR_MONTHS
   HALF_YEARLY
   YEARLY
+  YEARS_2
+  YEARS_3
+  YEARS_4
+  YEARS_5
   NA
 }
 
@@ -258,6 +273,8 @@ model User {
   aadhaarKeyId    String?       @map("aadhaar_key_id") @db.VarChar(32)
   aadhaarLast4    String?       @map("aadhaar_last4") @db.Char(4)
   designation     String        @db.Citext
+  /// KEKA department (Facility Management / Service Management / Helpdesk).
+  department      Department    @default(FACILITY_MANAGEMENT)
   photoUrl        String?       @map("photo_url") @db.VarChar(500)
   workingStatus   WorkingStatus @default(WORKING) @map("working_status")
   loginStatus     LoginStatus   @default(INACTIVE) @map("login_status")
@@ -284,6 +301,7 @@ model User {
 
   @@index([loginStatus, workingStatus])
   @@index([designation])
+  @@index([department])
   @@map("users")
 }
 
@@ -1039,13 +1057,19 @@ model NotificationRecipient {
   @@map("notification_recipients")
 }
 
-/// Admin › Notification control: on/off and Email switch per event (NOTIF-C1/C2).
+/// Admin › Notification control: on/off, Email switch, and who receives each event (NOTIF-C1/C2).
 model NotificationEventConfig {
-  event        NotificationEvent @id
-  enabled      Boolean           @default(true)
-  emailEnabled Boolean           @default(false) @map("email_enabled")
-  updatedById  String?           @map("updated_by_id") @db.Uuid
-  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  event              NotificationEvent @id
+  enabled            Boolean           @default(true)
+  emailEnabled       Boolean           @default(false) @map("email_enabled")
+  /// When false, the engine keeps the original audience for this event.
+  customRecipients   Boolean           @default(false) @map("custom_recipients")
+  recipientAllRoles  Boolean           @default(false) @map("recipient_all_roles")
+  recipientRoleIds   String[]          @default([]) @map("recipient_role_ids") @db.Uuid
+  recipientUserIds   String[]          @default([]) @map("recipient_user_ids") @db.Uuid
+  includeRemindList  Boolean           @default(false) @map("include_remind_list")
+  updatedById        String?           @map("updated_by_id") @db.Uuid
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("notification_event_config")
 }

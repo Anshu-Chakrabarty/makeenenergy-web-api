@@ -4,6 +4,7 @@
 import {
   contractEndingSoon,
   effectiveTargetDate,
+  isLicenceExpiredVisible,
   licenceCategoryOf,
   licenceStatus,
   observationUrgency,
@@ -46,6 +47,12 @@ describe('licenceStatus (LIC-S1) — mockup rows on 16-10-2026', () => {
   it('remind 0 days → Due only on the end date', () => {
     expect(lic('2026-01-01', '2026-10-17', 'YEARLY', 0)).toBe('ACTIVE');
     expect(lic('2026-01-01', '2026-10-16', 'YEARLY', 0)).toBe('DUE');
+  });
+  it('Expired rows stay visible for the configured days after end date', () => {
+    expect(isLicenceExpiredVisible('2026-10-16', TODAY, 30)).toBe(true);
+    expect(isLicenceExpiredVisible('2026-09-16', TODAY, 30)).toBe(true);
+    expect(isLicenceExpiredVisible('2026-09-15', TODAY, 30)).toBe(false);
+    expect(isLicenceExpiredVisible(null, TODAY, 30)).toBe(false);
   });
   it('tab of each type (LIC-1)', () => {
     expect(licenceCategoryOf('STATUTORY')).toBe('STATUTORY');

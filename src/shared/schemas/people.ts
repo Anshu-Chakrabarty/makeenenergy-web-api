@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 import { ACTIONS, MODULES, MODULE_SETTINGS, type Action, type Module } from '../access';
-import { LOGIN_STATUSES, WORKING_STATUSES } from '../enums';
+import { DEPARTMENTS, LOGIN_STATUSES, WORKING_STATUSES } from '../enums';
 import { gridQueryShape, type GridFieldMap } from './grid';
 
 /** Exact texts for the People, Role access and Designation map screens. */
@@ -58,27 +58,57 @@ const pageSize = z.coerce.number().int().min(1).max(200).default(50);
  * Phone and Aadhaar remain un-sortable and filter only on masked values in the service (SEC-12).
  */
 export const PEOPLE_GRID_FIELDS = {
-  name: { kind: 'text', label: 'Employee name' },
+  name: { kind: 'text', label: 'Name' },
   plant: { kind: 'text', label: 'Plant' },
   role: { kind: 'text', label: 'Role' },
-  designation: { kind: 'text', label: 'Designation (KEKA)' },
+  department: { kind: 'enum', options: DEPARTMENTS, label: 'Department' },
+  designation: { kind: 'text', label: 'Designation' },
   employeeCode: { kind: 'text', label: 'Employee code' },
   email: { kind: 'text', label: 'Email' },
   phone: { kind: 'text', label: 'Phone', sortable: false },
   aadhaar: { kind: 'text', label: 'Aadhaar no', sortable: false },
-  loginStatus: { kind: 'enum', options: LOGIN_STATUSES, label: 'Login' },
+  loginStatus: { kind: 'enum', options: LOGIN_STATUSES, label: 'Status' },
   workingStatus: { kind: 'enum', options: WORKING_STATUSES, label: 'Working / Resigned' },
   lastLoginAt: { kind: 'date', instant: true, label: 'Last Logged In (IST)' },
 } as const satisfies GridFieldMap;
 export type PeopleGridField = keyof typeof PEOPLE_GRID_FIELDS;
 
 /** People table filters (spec “Search filters per page” 9 / BTN-P8) + grid query + paging. */
+/** Comma-separated department filter (Facility Management / Service Management / Helpdesk). */
+const departmentsFilterField = z
+  .string()
+  .max(200)
+  .optional()
+  .transform((text, ctx): (typeof DEPARTMENTS)[number][] | undefined => {
+    if (text === undefined || text.trim() === '') return undefined;
+    const parts = [
+      ...new Set(
+        text
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    ];
+    if (parts.length === 0) return undefined;
+    const out: (typeof DEPARTMENTS)[number][] = [];
+    for (const part of parts) {
+      const match = DEPARTMENTS.find((d) => d === part);
+      if (!match) {
+        ctx.addIssue({ code: 'custom', message: 'Invalid department filter.' });
+        return z.NEVER;
+      }
+      out.push(match);
+    }
+    return out.length === DEPARTMENTS.length ? undefined : out;
+  });
+
 export const peopleQuerySchema = z.object({
   ...gridQueryShape(PEOPLE_GRID_FIELDS),
   plantId: z.uuid().optional(),
   roleId: z.uuid().optional(),
   loginStatus: z.enum(LOGIN_STATUSES).optional(),
   workingStatus: z.enum(WORKING_STATUSES).optional(),
+  departments: departmentsFilterField,
   page,
   pageSize,
 });

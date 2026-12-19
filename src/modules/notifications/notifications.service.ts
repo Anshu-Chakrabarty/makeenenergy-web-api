@@ -19,6 +19,12 @@ import {
   type NotificationEvent,
   type UnreadCount,
 } from '../../shared';
+import {
+  plantManagerIds,
+  resolveEventAudience,
+  type EventAudience,
+  type EventAudienceContext,
+} from './event-audience';
 import { NoticeBus } from './notice-bus';
 
 const TOPIC_ENTITIES = Object.values(NOTICE_TOPIC_ENTITIES).flat();
@@ -163,15 +169,16 @@ export class NotificationsService {
 
   /** The Plant Manager(s) of a plant: its manager and anyone holding Plant Manager on it. */
   async plantManagers(tx: Tx, plantId: string): Promise<string[]> {
-    const plant = await tx.plant.findUnique({
-      where: { id: plantId },
-      select: { managerId: true },
-    });
-    const assigned = await tx.plantAssignment.findMany({
-      where: { plantId, role: { name: 'Plant Manager' } },
-      select: { userId: true },
-    });
-    return [...new Set([...(plant ? [plant.managerId] : []), ...assigned.map((a) => a.userId)])];
+    return plantManagerIds(tx, plantId);
+  }
+
+  /** Audience for a configurable system event, honouring Admin's Notification control choice. */
+  async recipientsForEvent(
+    tx: Tx,
+    event: NotificationEvent,
+    ctx: EventAudienceContext = {},
+  ): Promise<EventAudience> {
+    return resolveEventAudience(tx, event, ctx);
   }
 
   // ───────────────────────────────────────────── report events (1, 3)
@@ -192,6 +199,10 @@ export class NotificationsService {
   ): Promise<NoticeOutcome> {
     const plant = await tx.plant.findUnique({ where: { id: r.plantId }, select: { name: true } });
     const name = plant?.name ?? 'the plant';
+    const audience = await this.recipientsForEvent(tx, 'REPORT_SUBMITTED', {
+      plantId: r.plantId,
+      plantName: name,
+    });
     return this.notify(tx, {
       category: 'SYSTEM',
       event: 'REPORT_SUBMITTED',
@@ -200,10 +211,10 @@ export class NotificationsService {
       senderId: r.senderId,
       plantId: r.plantId,
       link: { entity: r.entity, id: r.id },
-      recipients: await this.plantManagers(tx, r.plantId),
+      recipients: audience.ids,
       canAcknowledge: true,
       ...(r.dedupeKey ? { dedupeKey: r.dedupeKey } : {}),
-      sentTo: `Plant Manager, ${name}`,
+      sentTo: audience.sentTo,
     });
   }
 

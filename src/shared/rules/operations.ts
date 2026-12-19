@@ -8,7 +8,43 @@ import type {
   ObservationStatus,
   RenewalFrequency,
 } from '../enums';
-import { addDays, type IsoDate } from '../ist';
+import {
+  addDays,
+  daysBetween,
+  isIsoDate,
+  lastDayOfMonth,
+  monthOf,
+  type IsoDate,
+  type IsoMonth,
+} from '../ist';
+
+const AUDIT_FREQUENCY_MONTHS: Readonly<Record<AuditFrequency, number>> = {
+  MONTHS_3: 3,
+  MONTHS_12: 12,
+  YEARS_5: 60,
+};
+
+function addCalendarMonths(date: IsoDate, months: number): IsoDate {
+  const [year, month] = monthOf(date).split('-').map(Number) as [number, number];
+  const index = year * 12 + (month - 1) + months;
+  const nextYear = Math.floor(index / 12);
+  const nextMonth = (index % 12) + 1;
+  const shifted =
+    `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}` as IsoMonth;
+  const day = Math.min(Number(date.slice(8, 10)), Number(lastDayOfMonth(shifted).slice(8, 10)));
+  return `${shifted}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * New-audit end date from the start date and frequency.
+ * The period ends the day before the same calendar day after 3 months, 12 months, or 5 years
+ * (18-12-2026 + 3 Months → 17-03-2027). A day that does not exist in the target month clamps
+ * to that month's last day before the one-day step back.
+ */
+export function auditEndDate(startDate: IsoDate, frequency: AuditFrequency): IsoDate {
+  if (!isIsoDate(startDate)) throw new RangeError(`Invalid ISO date: ${startDate}`);
+  return addDays(addCalendarMonths(startDate, AUDIT_FREQUENCY_MONTHS[frequency]), -1);
+}
 
 // ───────────────────────────────────────────── labels (spec wording)
 
@@ -26,10 +62,18 @@ export const LICENCE_TYPE_LABEL: Readonly<Record<LicenceType, string>> = {
 };
 
 export const RENEWAL_FREQUENCY_LABEL: Readonly<Record<RenewalFrequency, string>> = {
-  MONTHLY: 'monthly',
-  QUARTERLY: 'quarterly',
-  HALF_YEARLY: 'half yearly',
-  YEARLY: 'yearly',
+  DAILY: 'Daily',
+  WEEKLY: 'Weekly',
+  BI_WEEKLY: 'Bi-Weekly',
+  MONTHLY: 'Monthly',
+  QUARTERLY: 'Quarterly',
+  FOUR_MONTHS: 'Four Months',
+  HALF_YEARLY: 'Half Yearly',
+  YEARLY: 'Yearly',
+  YEARS_2: '2 Years',
+  YEARS_3: '3 Years',
+  YEARS_4: '4 Years',
+  YEARS_5: '5 Years',
   NA: 'NA',
 };
 
@@ -44,6 +88,19 @@ export const LICENCE_STATUSES = ['NA', 'NOT_INITIATED', 'EXPIRED', 'DUE', 'ACTIV
 export type LicenceStatus = (typeof LICENCE_STATUSES)[number];
 export const VISIBLE_LICENCE_STATUSES = ['NOT_INITIATED', 'EXPIRED', 'DUE', 'ACTIVE'] as const;
 export type VisibleLicenceStatus = (typeof VISIBLE_LICENCE_STATUSES)[number];
+
+/**
+ * Default License table Status filter: Due / Expired / Not yet initiated.
+ * Active and Not Applicable stay off unless the user checks them.
+ */
+export const DEFAULT_LICENCE_TABLE_STATUSES = ['NOT_INITIATED', 'EXPIRED', 'DUE'] as const;
+export type DefaultLicenceTableStatus = (typeof DEFAULT_LICENCE_TABLE_STATUSES)[number];
+
+/** Admin-tunable defaults: Due window and how long Expired rows stay on the table. */
+export const DEFAULT_LICENCE_SETTINGS = {
+  dueRemindBeforeDays: 10,
+  expiredVisibleDays: 30,
+} as const;
 
 /** “Active” is also the spec's “Normal” (D-25). */
 export const LICENCE_STATUS_LABEL: Readonly<Record<LicenceStatus, string>> = {
@@ -61,6 +118,9 @@ export const LICENCE_STATUS_LABEL: Readonly<Record<LicenceStatus, string>> = {
  *   Expired         — end date before today
  *   Due             — today ≥ end date − remind-before days (and before the end date)
  *   Active          — otherwise (also when there is no end date)
+ *
+ * Due window is per licence (`remindBeforeDays`). New licences default to
+ * `DEFAULT_LICENCE_SETTINGS.dueRemindBeforeDays` (Admin-tunable).
  */
 export function licenceStatus(
   l: {
@@ -77,6 +137,16 @@ export function licenceStatus(
   if (l.endDate < today) return 'EXPIRED';
   if (today >= addDays(l.endDate, -l.remindBeforeDays)) return 'DUE';
   return 'ACTIVE';
+}
+
+/** Expired rows stay on the table for `expiredVisibleDays` after the end date. */
+export function isLicenceExpiredVisible(
+  endDate: IsoDate | null,
+  today: IsoDate,
+  expiredVisibleDays: number,
+): boolean {
+  if (endDate === null) return false;
+  return daysBetween(endDate, today) <= expiredVisibleDays;
 }
 
 /** Expired and Due rows open at the top (LIC-3). */
