@@ -242,14 +242,10 @@ export interface DailyMisListRow {
    * Returned → the person who entered it, who must finish or correct it; Approved → null.
    */
   pendingWith: string | null;
-  /** Set on an Approved row; null otherwise. */
+  /** Approver name on an Approved row; null otherwise. */
   approvedBy: string | null;
   /** Approved at (instant); null unless Approved. */
   approvedAt: string | null;
-  /** Last modified (instant). */
-  updatedAt: string;
-  /** Approver name when Approved; otherwise null. */
-  approvedBy: string | null;
   /** Plant manager name for this plant (Waiting for on Pending rows). */
   plantManager: string | null;
   /** Last modified (instant). Null for Not initiated. */
