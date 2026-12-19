@@ -103,7 +103,10 @@ function textValueFor(row: AuditRow, field: string): string | null {
 }
 
 function matchesGridFilter(row: AuditRow, f: GridFilter): boolean {
-  if (f.field === 'auditType') return f.values ? f.values.includes(row.auditType) : true;
+  if (f.field === 'auditType') {
+    if (f.values) return f.values.includes(row.auditType);
+    return matchesText(row.auditType, f);
+  }
   if (f.field === 'urgency') {
     if (!f.values || f.values.length === 0) return true;
     return row.urgency !== null && f.values.includes(row.urgency);

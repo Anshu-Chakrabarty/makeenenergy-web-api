@@ -330,12 +330,12 @@ export const auditSaveSchema = z
 export type AuditSaveInput = z.infer<typeof auditSaveSchema>;
 
 /** Audit table filters (BTN-P6): plant, audit, FY, status of its observations. */
-export const AUDIT_STATUS_FILTERS = ['COMPLIED', 'PENDING', 'OVERDUE'] as const;
+export const AUDIT_STATUS_FILTERS = ['OVERDUE', 'PENDING', 'COMPLIED'] as const;
 
 /** Columns of the Audit grid that can be filtered and sorted. */
 export const AUDIT_GRID_FIELDS = {
   plant: { kind: 'text', label: 'Plant name' },
-  auditType: { kind: 'enum', options: AUDIT_TYPES, label: 'Audit' },
+  auditType: { kind: 'text', label: 'Audit' },
   fy: { kind: 'text', label: 'FY' },
   frequency: { kind: 'text', label: 'Frequency' },
   startDate: { kind: 'date', label: 'Start date' },

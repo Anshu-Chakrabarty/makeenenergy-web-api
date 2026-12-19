@@ -31,8 +31,9 @@ const OWNER_PREFIX: Record<AttachmentOwner, string> = {
 
 /**
  * Files that belong to a record (FILE-1). The caller checks access to the OWNER record first and
- * passes its transaction (row-level security applies to `attachments` by plant). Bytes go to the
- * private object store under a random key; the row and the audit entry commit together.
+ * passes its transaction (row-level security applies to `attachments` by plant). Bytes are stored
+ * in Postgres on the attachment row. Older rows without bytes are read from the previous object
+ * store and then copied into Postgres.
  */
 @Injectable()
 export class AttachmentsService {
@@ -68,6 +69,15 @@ export class AttachmentsService {
     const rows = await tx.attachment.findMany({
       where: { ownerType: owner, ownerId: { in: [...ownerIds] }, replacedAt: null },
       orderBy: { uploadedAt: 'asc' },
+      select: {
+        id: true,
+        ownerId: true,
+        fileName: true,
+        mimeType: true,
+        sizeBytes: true,
+        uploadedAt: true,
+        uploadedById: true,
+      },
     });
     const ids = [...new Set(rows.map((r) => r.uploadedById))];
     const users = ids.length
@@ -120,41 +130,34 @@ export class AttachmentsService {
     const key = `${OWNER_PREFIX[owner.type]}/${id}`;
     const fileName = safeFileName(file.originalname, mime);
     const sha256 = createHash('sha256').update(buffer).digest('hex');
-    await this.store.put(key, buffer, mime);
-    try {
-      await tx.attachment.create({
-        data: {
-          id,
-          ownerType: owner.type,
-          ownerId: owner.id,
-          plantId: owner.plantId,
-          storageKey: key,
-          fileName,
-          mimeType: mime,
-          sizeBytes: size,
-          sha256,
-          scanStatus: scan,
-          uploadedById: actorId,
-        },
-      });
-      await this.audit.record(
-        {
-          action: AuditAction.FILE_UPLOAD,
-          entity: 'attachment',
-          entityId: id,
-          plantId: owner.plantId,
-          actorId,
-          after: { ownerType: owner.type, ownerId: owner.id, fileName, mimeType: mime, sha256 },
-          ctx,
-        },
-        tx,
-      );
-    } catch (e: unknown) {
-      await this.store.delete(key).catch((err: unknown) => {
-        this.log.warn(`Orphan object ${key} not removed: ${String(err)}`);
-      });
-      throw e;
-    }
+    await tx.attachment.create({
+      data: {
+        id,
+        ownerType: owner.type,
+        ownerId: owner.id,
+        plantId: owner.plantId,
+        storageKey: key,
+        content: Uint8Array.from(buffer),
+        fileName,
+        mimeType: mime,
+        sizeBytes: size,
+        sha256,
+        scanStatus: scan,
+        uploadedById: actorId,
+      },
+    });
+    await this.audit.record(
+      {
+        action: AuditAction.FILE_UPLOAD,
+        entity: 'attachment',
+        entityId: id,
+        plantId: owner.plantId,
+        actorId,
+        after: { ownerType: owner.type, ownerId: owner.id, fileName, mimeType: mime, sha256 },
+        ctx,
+      },
+      tx,
+    );
     return id;
   }
 
@@ -176,7 +179,20 @@ export class AttachmentsService {
     ctx: RequestContext,
   ): Promise<StoredFile> {
     const a = await this.find(tx, owner, ownerId, fileId);
-    const body = await this.store.get(a.storageKey);
+    const stored = a.content ? Buffer.from(a.content) : null;
+    let body = stored && stored.length > 0 ? stored : null;
+    if (!body) {
+      try {
+        body = Buffer.from(await this.store.get(a.storageKey));
+      } catch (e: unknown) {
+        this.log.warn(`Stored file ${a.id} could not be read: ${String(e)}`);
+        throw new AppError(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, 'This file is not stored.');
+      }
+      await tx.attachment.update({
+        where: { id: a.id },
+        data: { content: Uint8Array.from(body) },
+      });
+    }
     await this.audit.record(
       {
         action: AuditAction.FILE_DOWNLOAD,

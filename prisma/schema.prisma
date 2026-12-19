@@ -996,8 +996,10 @@ model Attachment {
   ownerType    AttachmentOwner @map("owner_type")
   ownerId      String          @map("owner_id") @db.Uuid
   plantId      String          @map("plant_id") @db.Uuid
-  /// Random object key in the private bucket.
+  /// Random object key kept for files uploaded before bytes moved into Postgres.
   storageKey   String          @unique @map("storage_key") @db.VarChar(200)
+  /// File bytes. New uploads are stored here; older rows may still be read from the previous store.
+  content      Bytes?
   fileName     String          @map("file_name") @db.VarChar(255)
   mimeType     String          @map("mime_type") @db.VarChar(100)
   sizeBytes    Int             @map("size_bytes")
