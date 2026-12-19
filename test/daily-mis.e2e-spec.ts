@@ -461,7 +461,7 @@ describe('table, cards, plant scope (DMIS-T*, CARD-2, GEN-1)', () => {
     const byId = new Map(sql.rows.map((r) => [r.id, r]));
     const names = (s: string | null): string[] => (s ? s.split(', ').sort() : []);
     for (const row of page.rows) {
-      const want = byId.get(row.id);
+      const want = row.id === null ? undefined : byId.get(row.id);
       if (!want) throw new Error(`row ${row.id} not in SQL`);
       if (row.status === 'PENDING') {
         expect(names(row.pendingWith)).toEqual([...new Set(want.managers)].sort());

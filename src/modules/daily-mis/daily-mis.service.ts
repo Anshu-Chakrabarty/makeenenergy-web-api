@@ -99,8 +99,6 @@ const listSelect = {
   approvedAt: true,
   updatedAt: true,
   plantId: true,
-  plant: { select: { id: true, name: true, code: true } },
-  updatedAt: true,
   plant: {
     select: {
       id: true,
@@ -257,7 +255,7 @@ export class DailyMisService {
         : undefined;
     const base: Prisma.DailyMisWhereInput = {
       ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
-      ...(dateRange ? { reportDate: dateRange } : {}),
+      reportDate: dateRange,
       plant: { deletedAt: null },
       ...(reportStatus ? { status: reportStatus } : {}),
       ...(pendingStatuses ? { status: { in: pendingStatuses } } : {}),
@@ -433,8 +431,7 @@ export class DailyMisService {
             : who(r.enteredById),
       approvedBy: approved ? who(r.approvedById) : null,
       approvedAt: approved && r.approvedAt ? r.approvedAt.toISOString() : null,
-      approvedBy: r.approvedById ? (names.get(r.approvedById) ?? '—') : null,
-      plantManager: r.plant.manager?.name ?? null,
+      plantManager: r.plant.manager.name,
       updatedAt: r.updatedAt.toISOString(),
     };
   }
@@ -558,7 +555,10 @@ export class DailyMisService {
         status: 'NOT_INITIATED',
         returnReason: null,
         enteredBy: '—',
+        // Nothing entered yet: the plant's manager is the one who must get it started.
+        pendingWith: r.manager_name,
         approvedBy: null,
+        approvedAt: null,
         plantManager: r.manager_name,
         updatedAt: null,
       })),
@@ -611,10 +611,6 @@ export class DailyMisService {
       const records = await this.ordered(tx, where, q.sort, (q.page - 1) * q.pageSize, q.pageSize);
       const total = await tx.dailyMis.count({ where });
       const totals = await this.totals(tx, where);
-      const names = await this.names(
-        tx,
-        records.flatMap((r) => [r.enteredById, r.approvedById]),
-      );
       return {
         rows: await this.listRows(tx, records),
         total,
@@ -653,10 +649,6 @@ export class DailyMisService {
       }
       const records = await this.ordered(tx, where, f.sort, 0, undefined);
       const rows = await this.listRows(tx, records);
-      const names = await this.names(
-        tx,
-        records.flatMap((r) => [r.enteredById, r.approvedById]),
-      );
       const { from } = this.range(f);
       const selectedIds = selectedPlantIds(f.plantId, f.plantIds);
       const plants =
@@ -859,7 +851,7 @@ export class DailyMisService {
       (f) => f.section !== DAILY_MIS_SECTIONS.notes,
     ).filter((f) => {
       const v = values[f.key as keyof DailyMisValues];
-      return v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+      return v === null || (typeof v === 'string' && v.trim() === '');
     });
     if (missing.length === 0) return;
     throw new AppError(
