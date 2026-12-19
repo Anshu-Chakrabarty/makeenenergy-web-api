@@ -41,6 +41,9 @@ import {
   type GridFilter,
   type GridSort,
   REVIEW_GRID_FIELDS,
+  EQUIPMENT_LABELS,
+  EQUIPMENT_TYPES,
+  type EquipmentType,
   type ReviewPackTotals,
 } from '../../shared';
 import { PrismaService, type Tx } from '../../prisma/prisma.service';
@@ -48,6 +51,31 @@ import type { ResolvedAccess } from '../access/access.service';
 import { summaryFromJson, summaryOf, SUMMARY_DAILY_KEYS } from '../monthly-mis/monthly-mis.mapper';
 
 const MODULE = 'MANAGEMENT_REVIEW' as const;
+
+type BottlingFields = Pick<
+  ReviewPackRow,
+  'projectedBottling' | 'minimumBottling' | 'capacity' | 'production' | 'equipment'
+>;
+
+const EMPTY_BOTTLING: BottlingFields = {
+  projectedBottling: null,
+  minimumBottling: null,
+  capacity: null,
+  production: null,
+  equipment: null,
+};
+
+function equipmentSummary(
+  rows: readonly { equipment: EquipmentType; quantity: number }[],
+): string | null {
+  const byType = new Map(rows.map((row) => [row.equipment, row.quantity]));
+  const parts = EQUIPMENT_TYPES.flatMap((type) => {
+    const quantity = byType.get(type) ?? 0;
+    return quantity > 0 ? [`${EQUIPMENT_LABELS[type]} ${String(quantity)}`] : [];
+  });
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
 export const REVIEW_NEED = {
   view: { module: MODULE, capability: 'VIEW' },
   download: { module: MODULE, capability: 'DOWNLOAD' },
@@ -119,6 +147,11 @@ function reviewGridValue(row: ReviewPackRow, field: string): string | number | n
     case 'lapseDay': return row.lapse.day;
     case 'lapseMonth': return row.lapse.month;
     case 'lapseYear': return row.lapse.year;
+    case 'projectedBottling': return row.projectedBottling;
+    case 'minimumBottling': return row.minimumBottling;
+    case 'capacity': return row.capacity;
+    case 'production': return row.production;
+    case 'equipment': return row.equipment;
     default: return null;
   }
 }
@@ -407,6 +440,7 @@ export class ReviewService {
         orderBy: [{ reportDate: 'desc' }],
       });
       const lapseOf = await this.lapse(tx, ids, to);
+      const bottlingOf = await this.bottling(tx, ids, financialYearOf(to));
 
       let rows: ReviewPackRow[];
       let filed: number;
@@ -437,12 +471,23 @@ export class ReviewService {
             exception: exceptionText(exOf.get(p.id), lineCount),
             lapse: lapseOf(p.id),
             monthly: null,
+            ...(bottlingOf.get(p.id) ?? EMPTY_BOTTLING),
           };
         });
         filed = rows.filter((r) => r.status !== null).length;
       } else {
         const month = q.month ?? monthOf(from);
-        rows = await this.monthRows(tx, plants, month, from, to, exceptions, lapseOf, lineCount);
+        rows = await this.monthRows(
+          tx,
+          plants,
+          month,
+          from,
+          to,
+          exceptions,
+          lapseOf,
+          lineCount,
+          bottlingOf,
+        );
         filed = rows.filter((r) => r.status !== null).length;
       }
 
@@ -541,6 +586,7 @@ export class ReviewService {
     exceptions: ExceptionRecord[],
     lapseOf: (plantId: string) => ReviewPackRow['lapse'],
     lineCount: number,
+    bottlingOf: Map<string, BottlingFields>,
   ): Promise<ReviewPackRow[]> {
     const ids = plants.map((p) => p.id);
     const [monthly, approved] = await Promise.all([
@@ -606,8 +652,43 @@ export class ReviewService {
         exception,
         lapse,
         monthly: monthlyHighlight,
+        ...(bottlingOf.get(p.id) ?? EMPTY_BOTTLING),
       };
     });
+  }
+
+  /** Bottling, capacity, production and equipment saved on the plant record. */
+  private async bottling(
+    tx: Tx,
+    plantIds: string[],
+    fy: string,
+  ): Promise<Map<string, BottlingFields>> {
+    if (plantIds.length === 0) return new Map();
+    const plants = await tx.plant.findMany({
+      where: { id: { in: plantIds } },
+      select: {
+        id: true,
+        details: { select: { capacity: true, production: true } },
+        volumes: { where: { fy }, select: { type: true, volumeMt: true } },
+        equipment: { select: { equipment: true, quantity: true } },
+      },
+    });
+    return new Map(
+      plants.map((plant) => {
+        const projected = plant.volumes.find((volume) => volume.type === 'PROJECTED');
+        const minimum = plant.volumes.find((volume) => volume.type === 'MINIMUM');
+        return [
+          plant.id,
+          {
+            projectedBottling: projected?.volumeMt.toFixed(3) ?? null,
+            minimumBottling: minimum?.volumeMt.toFixed(3) ?? null,
+            capacity: plant.details?.capacity?.toFixed(3) ?? null,
+            production: plant.details?.production?.toFixed(3) ?? null,
+            equipment: equipmentSummary(plant.equipment),
+          },
+        ];
+      }),
+    );
   }
 
   /** MR-10 / FILE-2: files on the Daily Exceptions shown, for plants whose role may open them. */

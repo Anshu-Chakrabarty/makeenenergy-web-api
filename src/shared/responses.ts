@@ -965,6 +965,14 @@ export interface ReviewPackRow {
   exception: { text: string; status: ExceptionRowStatus; id: string | null };
   lapse: { day: number; month: number; year: number };
   monthly: MonthlyHighlight | null;
+  /** Current financial year projected bottling (MT). */
+  projectedBottling: string | null;
+  /** Current financial year minimum bottling (MT). */
+  minimumBottling: string | null;
+  capacity: string | null;
+  production: string | null;
+  /** Equipment quantities above zero, for the Operation Summary column. */
+  equipment: string | null;
 }
 
 export interface ReviewFile {

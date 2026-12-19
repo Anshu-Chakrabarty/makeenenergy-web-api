@@ -254,6 +254,11 @@ export class InsightsExport {
           cellColumn('Accuracy 0 gms %', 7, 10, 2),
           cellColumn('Exception highlight', 8, 36),
           cellColumn('Lapse D / M / Y', 9, 12),
+          cellColumn('Projected bottling (MT)', 10, 14, 3),
+          cellColumn('Minimum bottling (MT)', 11, 14, 3),
+          cellColumn('Capacity (MTPA)', 12, 12, 3),
+          cellColumn('Production (MT)', 13, 12, 3),
+          cellColumn('Equipment', 14, 36),
         ],
         rows: p.rows.map((r) => [
           r.plant.name,
@@ -266,6 +271,11 @@ export class InsightsExport {
           r.daily?.accuracyZero ?? null,
           r.exception.text,
           `${String(r.lapse.day)} / ${String(r.lapse.month)} / ${String(r.lapse.year)}`,
+          r.projectedBottling,
+          r.minimumBottling,
+          r.capacity,
+          r.production,
+          r.equipment,
         ]),
       },
     ];

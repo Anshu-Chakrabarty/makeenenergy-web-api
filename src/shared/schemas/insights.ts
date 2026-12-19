@@ -122,6 +122,11 @@ export const REVIEW_GRID_FIELDS = {
   lapseDay: { kind: 'number', scale: 0, label: 'Lapse Days' },
   lapseMonth: { kind: 'number', scale: 0, label: 'Lapse Months' },
   lapseYear: { kind: 'number', scale: 0, label: 'Lapse Years' },
+  projectedBottling: { kind: 'number', scale: 3, label: 'Projected Bottling (MT)' },
+  minimumBottling: { kind: 'number', scale: 3, label: 'Minimum Bottling (MT)' },
+  capacity: { kind: 'number', scale: 3, label: 'Capacity (MTPA)' },
+  production: { kind: 'number', scale: 3, label: 'Production (MT)' },
+  equipment: { kind: 'text', label: 'Equipment' },
 } as const satisfies GridFieldMap;
 export type ReviewGridField = keyof typeof REVIEW_GRID_FIELDS;
 
