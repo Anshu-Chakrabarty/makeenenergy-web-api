@@ -96,6 +96,10 @@ const listSelect = {
   returnReason: true,
   enteredById: true,
   approvedById: true,
+  approvedAt: true,
+  updatedAt: true,
+  plantId: true,
+  plant: { select: { id: true, name: true, code: true } },
   updatedAt: true,
   plant: {
     select: {
@@ -351,8 +355,59 @@ export class DailyMisService {
     return new Map(users.map((u) => [u.id, u.name]));
   }
 
-  private toListRow(r: ListRecord, names: Map<string, string>): DailyMisListRow {
+  /**
+   * Plant Manager(s) of each plant: its manager and anyone holding Plant Manager on it. The same
+   * rule as the Submitted notice (`NotificationsService.plantManagers`), so Pending With names the
+   * people who were told to approve.
+   */
+  private async plantManagerIds(
+    tx: Tx,
+    plantIds: readonly string[],
+  ): Promise<Map<string, string[]>> {
+    const unique = [...new Set(plantIds)];
+    const out = new Map<string, string[]>();
+    if (unique.length === 0) return out;
+    const [plants, assigned] = await Promise.all([
+      tx.plant.findMany({ where: { id: { in: unique } }, select: { id: true, managerId: true } }),
+      tx.plantAssignment.findMany({
+        where: { plantId: { in: unique }, role: { name: 'Plant Manager' } },
+        select: { plantId: true, userId: true },
+      }),
+    ]);
+    for (const p of plants) out.set(p.id, [p.managerId]);
+    for (const a of assigned) {
+      const list = out.get(a.plantId) ?? [];
+      if (!list.includes(a.userId)) list.push(a.userId);
+      out.set(a.plantId, list);
+    }
+    return out;
+  }
+
+  /** Grid / download rows with their people resolved in two reads (not one per row). */
+  private async listRows(tx: Tx, records: readonly ListRecord[]): Promise<DailyMisListRow[]> {
+    const managers = await this.plantManagerIds(
+      tx,
+      records.filter((r) => r.status === 'PENDING').map((r) => r.plantId),
+    );
+    const names = await this.names(tx, [
+      ...records.flatMap((r) => [r.enteredById, r.approvedById]),
+      ...[...managers.values()].flat(),
+    ]);
+    return records.map((r) => this.toListRow(r, names, managers));
+  }
+
+  private toListRow(
+    r: ListRecord,
+    names: Map<string, string>,
+    managers: Map<string, string[]>,
+  ): DailyMisListRow {
     const despatch = despatchOf(r);
+    const who = (id: string | null): string | null => (id === null ? null : (names.get(id) ?? '—'));
+    const approvers = (managers.get(r.plantId) ?? [])
+      .map((id) => names.get(id))
+      .filter((n): n is string => n !== undefined)
+      .sort((a, b) => a.localeCompare(b));
+    const approved = r.status === 'APPROVED';
     return {
       id: r.id,
       plant: { id: r.plant.id, name: r.plant.name, code: r.plant.code },
@@ -368,6 +423,16 @@ export class DailyMisService {
       status: r.status,
       returnReason: r.returnReason,
       enteredBy: names.get(r.enteredById) ?? '—',
+      pendingWith:
+        r.status === 'PENDING'
+          ? approvers.length > 0
+            ? approvers.join(', ')
+            : null
+          : approved
+            ? null
+            : who(r.enteredById),
+      approvedBy: approved ? who(r.approvedById) : null,
+      approvedAt: approved && r.approvedAt ? r.approvedAt.toISOString() : null,
       approvedBy: r.approvedById ? (names.get(r.approvedById) ?? '—') : null,
       plantManager: r.plant.manager?.name ?? null,
       updatedAt: r.updatedAt.toISOString(),
@@ -551,7 +616,7 @@ export class DailyMisService {
         records.flatMap((r) => [r.enteredById, r.approvedById]),
       );
       return {
-        rows: records.map((r) => this.toListRow(r, names)),
+        rows: await this.listRows(tx, records),
         total,
         page: q.page,
         pageSize: q.pageSize,
@@ -587,6 +652,7 @@ export class DailyMisService {
         );
       }
       const records = await this.ordered(tx, where, f.sort, 0, undefined);
+      const rows = await this.listRows(tx, records);
       const names = await this.names(
         tx,
         records.flatMap((r) => [r.enteredById, r.approvedById]),
@@ -603,7 +669,7 @@ export class DailyMisService {
           : [];
       const plantName = formatPlantFilterLabel(plants.map((p) => p.name));
       return {
-        rows: records.map((r) => this.toListRow(r, names)),
+        rows,
         totals: await this.totals(tx, where),
         from,
         to,

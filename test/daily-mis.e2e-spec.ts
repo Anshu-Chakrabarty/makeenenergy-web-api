@@ -429,6 +429,68 @@ describe('table, cards, plant scope (DMIS-T*, CARD-2, GEN-1)', () => {
     expect(page.total).toBe(n('PENDING'));
     expect(page.rows.every((r) => r.status === 'PENDING')).toBe(true);
   });
+
+  it('Pending With / Approved By follow the status (D-144), several statuses filter together', async () => {
+    const admin = await as(ANITA);
+    const page = (
+      await call(admin, 'get', '/api/daily-mis?from=2026-10-01&to=2026-10-16&pageSize=200').expect(
+        200,
+      )
+    ).body as DailyMisPage;
+    const sql = await db.query<{
+      id: string;
+      status: string;
+      entered: string;
+      approver: string | null;
+      approved_at: Date | null;
+      managers: string[];
+    }>(
+      `SELECT m.id, m.status::text, eu.name AS entered, au.name AS approver, m.approved_at,
+              ARRAY(SELECT u.name FROM users u
+                     WHERE u.id = p.manager_id
+                        OR u.id IN (SELECT a.user_id FROM plant_assignments a
+                                      JOIN roles r ON r.id = a.role_id
+                                     WHERE a.plant_id = p.id AND r.name = 'Plant Manager')) AS managers
+         FROM daily_mis m
+         JOIN plants p ON p.id = m.plant_id AND p.deleted_at IS NULL
+         JOIN users eu ON eu.id = m.entered_by_id
+         LEFT JOIN users au ON au.id = m.approved_by_id
+        WHERE m.report_date BETWEEN '2026-10-01' AND '2026-10-16'`,
+    );
+    expect(page.rows).toHaveLength(sql.rows.length);
+    const byId = new Map(sql.rows.map((r) => [r.id, r]));
+    const names = (s: string | null): string[] => (s ? s.split(', ').sort() : []);
+    for (const row of page.rows) {
+      const want = byId.get(row.id);
+      if (!want) throw new Error(`row ${row.id} not in SQL`);
+      if (row.status === 'PENDING') {
+        expect(names(row.pendingWith)).toEqual([...new Set(want.managers)].sort());
+      } else if (row.status === 'APPROVED') {
+        expect(row.pendingWith).toBeNull();
+      } else {
+        expect(row.pendingWith).toBe(want.entered);
+      }
+      expect(row.approvedBy).toBe(row.status === 'APPROVED' ? want.approver : null);
+      expect(row.approvedAt).toBe(
+        row.status === 'APPROVED' ? (want.approved_at?.toISOString() ?? null) : null,
+      );
+    }
+    expect(page.rows.some((r) => r.status === 'PENDING' && r.pendingWith !== null)).toBe(true);
+
+    const two = (
+      await call(
+        admin,
+        'get',
+        `/api/daily-mis?from=2026-10-01&to=2026-10-16&pageSize=200&filters=${encodeURIComponent(
+          serializeGridFilters([{ field: 'status', op: 'in', values: ['DRAFT', 'RETURNED'] }]) ??
+            '',
+        )}`,
+      ).expect(200)
+    ).body as DailyMisPage;
+    const wanted = sql.rows.filter((r) => r.status === 'DRAFT' || r.status === 'RETURNED');
+    expect(two.total).toBe(wanted.length);
+    expect(two.rows.every((r) => r.status === 'DRAFT' || r.status === 'RETURNED')).toBe(true);
+  });
 });
 
 describe('grid: column filters, search, sort (read-only over the seeded October)', () => {

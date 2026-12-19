@@ -3,7 +3,18 @@
     "allow": [
       "Bash(npx eslint *)",
       "Bash(npx prettier *)",
-      "Bash(grep -E 'error|\\\\.ts$')"
+      "Bash(grep -E 'error|\\\\.ts$')",
+      "mcp__claude-vscode__getOpenEditors",
+      "mcp__claude-vscode__getTerminalCommands",
+      "PowerShell(npx prisma generate)",
+      "PowerShell(npm run typecheck)",
+      "PowerShell(npx prisma migrate status)",
+      "PowerShell(Test-NetConnection dpg-dc1hscmtlv9c73c58vng-a.singapore-postgres.render.com -Port 5432)",
+      "PowerShell(try { \\(Invoke-WebRequest http://localhost:4000/api/ready -UseBasicParsing -TimeoutSec 30\\).Content } catch { $_.Exception.Message; $_.ErrorDetails.Message })",
+      "PowerShell(1..3 | ForEach-Object { try { \\(Invoke-WebRequest http://localhost:4000/api/ready -UseBasicParsing -TimeoutSec 30\\).Content } catch { $_.ErrorDetails.Message } })",
+      "PowerShell(npx prettier --check src/infra/database.module.ts)",
+      "PowerShell(npx eslint src/infra/database.module.ts)",
+      "PowerShell(Start-Sleep 8; 1..2 | ForEach-Object { try { \\(Invoke-WebRequest http://localhost:4000/api/ready -UseBasicParsing -TimeoutSec 30\\).Content } catch { $_.ErrorDetails.Message } })"
     ]
   }
 }

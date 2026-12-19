@@ -237,6 +237,17 @@ export interface DailyMisListRow {
   /** Set when the row was returned. Null on every other status. */
   returnReason: string | null;
   enteredBy: string;
+  /**
+   * Who must act next (D-144): Pending → the plant's Plant Manager(s), who approve it; Draft and
+   * Returned → the person who entered it, who must finish or correct it; Approved → null.
+   */
+  pendingWith: string | null;
+  /** Set on an Approved row; null otherwise. */
+  approvedBy: string | null;
+  /** Approved at (instant); null unless Approved. */
+  approvedAt: string | null;
+  /** Last modified (instant). */
+  updatedAt: string;
   /** Approver name when Approved; otherwise null. */
   approvedBy: string | null;
   /** Plant manager name for this plant (Waiting for on Pending rows). */
