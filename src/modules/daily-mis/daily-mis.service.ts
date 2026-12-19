@@ -96,7 +96,9 @@ const listSelect = {
   returnReason: true,
   enteredById: true,
   approvedById: true,
+  approvedAt: true,
   updatedAt: true,
+  plantId: true,
   plant: {
     select: {
       id: true,
@@ -253,7 +255,7 @@ export class DailyMisService {
         : undefined;
     const base: Prisma.DailyMisWhereInput = {
       ...(scope.all ? {} : { plantId: { in: scope.plantIds } }),
-      ...(dateRange ? { reportDate: dateRange } : {}),
+      reportDate: dateRange,
       plant: { deletedAt: null },
       ...(reportStatus ? { status: reportStatus } : {}),
       ...(pendingStatuses ? { status: { in: pendingStatuses } } : {}),
@@ -351,8 +353,59 @@ export class DailyMisService {
     return new Map(users.map((u) => [u.id, u.name]));
   }
 
-  private toListRow(r: ListRecord, names: Map<string, string>): DailyMisListRow {
+  /**
+   * Plant Manager(s) of each plant: its manager and anyone holding Plant Manager on it. The same
+   * rule as the Submitted notice (`NotificationsService.plantManagers`), so Pending With names the
+   * people who were told to approve.
+   */
+  private async plantManagerIds(
+    tx: Tx,
+    plantIds: readonly string[],
+  ): Promise<Map<string, string[]>> {
+    const unique = [...new Set(plantIds)];
+    const out = new Map<string, string[]>();
+    if (unique.length === 0) return out;
+    const [plants, assigned] = await Promise.all([
+      tx.plant.findMany({ where: { id: { in: unique } }, select: { id: true, managerId: true } }),
+      tx.plantAssignment.findMany({
+        where: { plantId: { in: unique }, role: { name: 'Plant Manager' } },
+        select: { plantId: true, userId: true },
+      }),
+    ]);
+    for (const p of plants) out.set(p.id, [p.managerId]);
+    for (const a of assigned) {
+      const list = out.get(a.plantId) ?? [];
+      if (!list.includes(a.userId)) list.push(a.userId);
+      out.set(a.plantId, list);
+    }
+    return out;
+  }
+
+  /** Grid / download rows with their people resolved in two reads (not one per row). */
+  private async listRows(tx: Tx, records: readonly ListRecord[]): Promise<DailyMisListRow[]> {
+    const managers = await this.plantManagerIds(
+      tx,
+      records.filter((r) => r.status === 'PENDING').map((r) => r.plantId),
+    );
+    const names = await this.names(tx, [
+      ...records.flatMap((r) => [r.enteredById, r.approvedById]),
+      ...[...managers.values()].flat(),
+    ]);
+    return records.map((r) => this.toListRow(r, names, managers));
+  }
+
+  private toListRow(
+    r: ListRecord,
+    names: Map<string, string>,
+    managers: Map<string, string[]>,
+  ): DailyMisListRow {
     const despatch = despatchOf(r);
+    const who = (id: string | null): string | null => (id === null ? null : (names.get(id) ?? '—'));
+    const approvers = (managers.get(r.plantId) ?? [])
+      .map((id) => names.get(id))
+      .filter((n): n is string => n !== undefined)
+      .sort((a, b) => a.localeCompare(b));
+    const approved = r.status === 'APPROVED';
     return {
       id: r.id,
       plant: { id: r.plant.id, name: r.plant.name, code: r.plant.code },
@@ -368,8 +421,17 @@ export class DailyMisService {
       status: r.status,
       returnReason: r.returnReason,
       enteredBy: names.get(r.enteredById) ?? '—',
-      approvedBy: r.approvedById ? (names.get(r.approvedById) ?? '—') : null,
-      plantManager: r.plant.manager?.name ?? null,
+      pendingWith:
+        r.status === 'PENDING'
+          ? approvers.length > 0
+            ? approvers.join(', ')
+            : null
+          : approved
+            ? null
+            : who(r.enteredById),
+      approvedBy: approved ? who(r.approvedById) : null,
+      approvedAt: approved && r.approvedAt ? r.approvedAt.toISOString() : null,
+      plantManager: r.plant.manager.name,
       updatedAt: r.updatedAt.toISOString(),
     };
   }
@@ -493,7 +555,10 @@ export class DailyMisService {
         status: 'NOT_INITIATED',
         returnReason: null,
         enteredBy: '—',
+        // Nothing entered yet: the plant's manager is the one who must get it started.
+        pendingWith: r.manager_name,
         approvedBy: null,
+        approvedAt: null,
         plantManager: r.manager_name,
         updatedAt: null,
       })),
@@ -546,12 +611,8 @@ export class DailyMisService {
       const records = await this.ordered(tx, where, q.sort, (q.page - 1) * q.pageSize, q.pageSize);
       const total = await tx.dailyMis.count({ where });
       const totals = await this.totals(tx, where);
-      const names = await this.names(
-        tx,
-        records.flatMap((r) => [r.enteredById, r.approvedById]),
-      );
       return {
-        rows: records.map((r) => this.toListRow(r, names)),
+        rows: await this.listRows(tx, records),
         total,
         page: q.page,
         pageSize: q.pageSize,
@@ -587,10 +648,7 @@ export class DailyMisService {
         );
       }
       const records = await this.ordered(tx, where, f.sort, 0, undefined);
-      const names = await this.names(
-        tx,
-        records.flatMap((r) => [r.enteredById, r.approvedById]),
-      );
+      const rows = await this.listRows(tx, records);
       const { from } = this.range(f);
       const selectedIds = selectedPlantIds(f.plantId, f.plantIds);
       const plants =
@@ -603,7 +661,7 @@ export class DailyMisService {
           : [];
       const plantName = formatPlantFilterLabel(plants.map((p) => p.name));
       return {
-        rows: records.map((r) => this.toListRow(r, names)),
+        rows,
         totals: await this.totals(tx, where),
         from,
         to,
@@ -793,7 +851,7 @@ export class DailyMisService {
       (f) => f.section !== DAILY_MIS_SECTIONS.notes,
     ).filter((f) => {
       const v = values[f.key as keyof DailyMisValues];
-      return v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+      return v === null || (typeof v === 'string' && v.trim() === '');
     });
     if (missing.length === 0) return;
     throw new AppError(
