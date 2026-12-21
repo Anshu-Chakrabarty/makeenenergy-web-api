@@ -14,6 +14,7 @@ import {
   DAILY_EXCEPTION_LINE_COUNT,
   addDays,
   breakdownMinutes,
+  daysBetween,
   financialYearOf,
   financialYearRange,
   firstDayOfMonth,
@@ -32,6 +33,7 @@ import {
   type ExceptionRowStatus,
   type MonthlyHighlight,
   type PlantRef,
+  type BottlingPace,
   type ReviewFile,
   type ReviewPack,
   type ReviewPackGrid,
@@ -49,6 +51,8 @@ import {
 import { PrismaService, type Tx } from '../../prisma/prisma.service';
 import type { ResolvedAccess } from '../access/access.service';
 import { summaryFromJson, summaryOf, SUMMARY_DAILY_KEYS } from '../monthly-mis/monthly-mis.mapper';
+import { withinFiftyPct } from './overview.calc';
+import { assessPace, assessPlant } from './review.health';
 
 const MODULE = 'MANAGEMENT_REVIEW' as const;
 
@@ -56,6 +60,16 @@ type BottlingFields = Pick<
   ReviewPackRow,
   'projectedBottling' | 'minimumBottling' | 'capacity' | 'production' | 'equipment'
 >;
+
+/** A plant row before its bottling pace and health are worked out. */
+type BaseRow = Omit<ReviewPackRow, 'pace' | 'health'>;
+
+/** Same calendar day one year earlier (29 Feb falls back to 28 Feb). */
+function yearAgo(date: string): string {
+  const year = Number(date.slice(0, 4)) - 1;
+  const monthDay = date.slice(5);
+  return `${String(year)}-${monthDay === '02-29' ? '02-28' : monthDay}`;
+}
 
 const EMPTY_BOTTLING: BottlingFields = {
   projectedBottling: null,
@@ -106,6 +120,9 @@ const dailySelect = {
   lossElectricalTotal: true,
   mrTotal: true,
   accuracyZero: true,
+  accuracy50: true,
+  accuracy100: true,
+  accuracyBeyond100: true,
 } as const satisfies Prisma.DailyMisSelect;
 type DailyRecord = Prisma.DailyMisGetPayload<{ select: typeof dailySelect }>;
 
@@ -262,7 +279,20 @@ export function dailyHighlight(r: DailyRecord): DailyHighlight {
     breakdownMinutes: breakdownMinutes(r.lossMechanicalTotal, r.lossElectricalTotal),
     marketReturns: r.mrTotal,
     accuracyZero: fixed(r.accuracyZero, 2),
+    accuracyWithin50: withinFifty(r),
   };
+}
+
+/** Cylinders within ±50 g for the day; null when the bands are blank or clearly unfinished. */
+function withinFifty(r: DailyRecord): string | null {
+  const [zero, fifty, hundred, beyond] = [
+    r.accuracyZero,
+    r.accuracy50,
+    r.accuracy100,
+    r.accuracyBeyond100,
+  ].map((v) => (v === null ? null : v.toNumber()));
+  const pct = withinFiftyPct(zero ?? null, fifty ?? null, hundred ?? null, beyond ?? null);
+  return pct === null ? null : pct.toFixed(2);
 }
 
 /** Month pack: the same measures from the month's Cumulative Daily Summary (MMIS mapping). */
@@ -274,6 +304,7 @@ export function summaryHighlight(s: CumulativeDailySummary): DailyHighlight {
     breakdownMinutes: Number(s.lossMechanical) + Number(s.lossElectrical),
     marketReturns: Number(s.marketReturns),
     accuracyZero: s.accuracyZeroAvg,
+    accuracyWithin50: (Number(s.accuracyZeroAvg) + Number(s.accuracy50Avg)).toFixed(2),
   };
 }
 
@@ -442,7 +473,7 @@ export class ReviewService {
       const lapseOf = await this.lapse(tx, ids, to);
       const bottlingOf = await this.bottling(tx, ids, financialYearOf(to));
 
-      let rows: ReviewPackRow[];
+      let base: BaseRow[];
       let filed: number;
       if (kind === 'DAY') {
         const daily = await tx.dailyMis.findMany({
@@ -462,7 +493,7 @@ export class ReviewService {
         for (const e of exceptions) {
           if (!exOf.has(e.plantId)) exOf.set(e.plantId, e);
         }
-        rows = plants.map((p) => {
+        base = plants.map((p) => {
           const d = dailyOf.get(p.id);
           return {
             plant: p,
@@ -474,10 +505,10 @@ export class ReviewService {
             ...(bottlingOf.get(p.id) ?? EMPTY_BOTTLING),
           };
         });
-        filed = rows.filter((r) => r.status !== null).length;
+        filed = base.filter((r) => r.status !== null).length;
       } else {
         const month = q.month ?? monthOf(from);
-        rows = await this.monthRows(
+        base = await this.monthRows(
           tx,
           plants,
           month,
@@ -488,8 +519,25 @@ export class ReviewService {
           lineCount,
           bottlingOf,
         );
-        filed = rows.filter((r) => r.status !== null).length;
+        filed = base.filter((r) => r.status !== null).length;
       }
+
+      const paceOf = await this.pace(tx, ids, to, bottlingOf);
+      const rows: ReviewPackRow[] = base.map((row) => {
+        const pace = paceOf(row.plant.id);
+        return {
+          ...row,
+          pace,
+          health: assessPlant({
+            kind,
+            status: row.status,
+            daily: row.daily,
+            exception: row.exception,
+            lapse: row.lapse,
+            pace,
+          }),
+        };
+      });
 
       // Match Licences / Dashboard: statutory only, and expired only while still visible.
       const licences = await tx.licence.findMany({
@@ -587,7 +635,7 @@ export class ReviewService {
     lapseOf: (plantId: string) => ReviewPackRow['lapse'],
     lineCount: number,
     bottlingOf: Map<string, BottlingFields>,
-  ): Promise<ReviewPackRow[]> {
+  ): Promise<BaseRow[]> {
     const ids = plants.map((p) => p.id);
     const [monthly, approved] = await Promise.all([
       tx.monthlyMis.findMany({
@@ -655,6 +703,73 @@ export class ReviewService {
         ...(bottlingOf.get(p.id) ?? EMPTY_BOTTLING),
       };
     });
+  }
+
+  /**
+   * Financial-year-to-date bottling per plant: cylinder despatches (Daily MIS 11 + 13) from filed
+   * (submitted and approved) reports, against the minimum / projected targets for the days gone by
+   * and against the same dates last year.
+   */
+  private async pace(
+    tx: Tx,
+    plantIds: string[],
+    asOf: string,
+    bottlingOf: Map<string, BottlingFields>,
+  ): Promise<(plantId: string) => BottlingPace> {
+    const fy = financialYearOf(asOf);
+    const { start, end } = financialYearRange(fy);
+    type Filed = Map<string, { mt: number; days: number }>;
+    const sums = async (gte: string, lte: string): Promise<Filed> => {
+      const grouped = await tx.dailyMis.groupBy({
+        by: ['plantId'],
+        where: {
+          plantId: { in: plantIds },
+          status: { not: 'DRAFT' },
+          reportDate: { gte: dayOf(gte), lte: dayOf(lte) },
+        },
+        _sum: { normalCylinderDespatch: true, otCylinderDespatch: true },
+        _count: { _all: true },
+      });
+      return new Map(
+        grouped.map((g) => [
+          g.plantId,
+          {
+            mt: Number(g._sum.normalCylinderDespatch ?? 0) + Number(g._sum.otCylinderDespatch ?? 0),
+            days: g._count._all,
+          },
+        ]),
+      );
+    };
+    const none: Filed = new Map();
+    const [current, previous, started] =
+      plantIds.length === 0
+        ? [none, none, new Map<string, string>()]
+        : await Promise.all([
+            sums(start, asOf),
+            sums(yearAgo(start), yearAgo(asOf)),
+            tx.plant
+              .findMany({ where: { id: { in: plantIds } }, select: { id: true, startDate: true } })
+              .then((list) => new Map(list.map((p) => [p.id, isoDay(p.startDate)]))),
+          ]);
+    const elapsedDays = daysBetween(start, asOf) + 1;
+    const fyDays = daysBetween(start, end) + 1;
+    return (id) => {
+      const targets = bottlingOf.get(id);
+      const since = started.get(id);
+      const firstDay = since !== undefined && since > start ? since : start;
+      return assessPace({
+        fy,
+        asOf,
+        elapsedDays,
+        fyDays,
+        filedDays: current.get(id)?.days ?? 0,
+        expectedDays: Math.max(0, daysBetween(firstDay, asOf) + 1),
+        bottledMt: current.get(id)?.mt ?? 0,
+        lastYearMt: previous.get(id)?.mt ?? 0,
+        minimumMt: Number(targets?.minimumBottling ?? 'NaN') || null,
+        projectedMt: Number(targets?.projectedBottling ?? 'NaN') || null,
+      });
+    };
   }
 
   /** Bottling, capacity, production and equipment saved on the plant record. */

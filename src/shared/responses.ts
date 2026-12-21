@@ -946,6 +946,65 @@ export interface DailyHighlight {
   breakdownMinutes: number | null;
   marketReturns: number | null;
   accuracyZero: string | null;
+  /**
+   * Share of cylinders filled within ±50 g (%): nil variation + the ±50 g band. The tender norm
+   * is at least 95. Null when the accuracy bands were not filled in.
+   */
+  accuracyWithin50: string | null;
+}
+
+/** Where a plant stands for the period, worst signal first. */
+export type PlantHealthLevel = 'ATTENTION' | 'NO_REPORT' | 'WATCH' | 'ON_TRACK';
+
+/** The part of plant operations a health signal belongs to. */
+export type HealthArea =
+  | 'REPORTING'
+  | 'EXCEPTION'
+  | 'QUALITY'
+  | 'STOCK'
+  | 'RELIABILITY'
+  | 'THROUGHPUT';
+
+export interface HealthReason {
+  area: HealthArea;
+  level: Exclude<PlantHealthLevel, 'ON_TRACK'>;
+  text: string;
+}
+
+export interface PlantHealth {
+  level: PlantHealthLevel;
+  /** Every signal behind the level, worst first. */
+  reasons: HealthReason[];
+}
+
+export type PaceStatus =
+  | 'BEHIND_MINIMUM'
+  | 'BELOW_PROJECTED'
+  | 'ON_TRACK'
+  | 'NO_TARGET'
+  /** Too few days filed this year to judge the pace or the change on last year. */
+  | 'INCOMPLETE';
+
+/** Financial-year-to-date bottling against the contract targets and last year. */
+export interface BottlingPace {
+  fy: string;
+  /** Last day counted (the period end, never after today). */
+  asOf: string;
+  /** Share of the financial year gone by `asOf` (0–100). */
+  elapsedPct: number;
+  /** Cylinder despatches (MT) in filed Daily MIS from 1 April to `asOf`. */
+  bottledMt: string;
+  /** Days with a filed Daily MIS, out of the days since the plant started or the year began. */
+  filedDays: number;
+  expectedDays: number;
+  /** Minimum / projected bottling for the year, scaled to the days gone by. */
+  minimumToDateMt: string | null;
+  projectedToDateMt: string | null;
+  /** Same dates last financial year. */
+  lastYearMt: string | null;
+  /** Change on last year, in per cent. */
+  yoyPct: string | null;
+  status: PaceStatus;
 }
 
 export interface MonthlyHighlight {
@@ -973,6 +1032,9 @@ export interface ReviewPackRow {
   production: string | null;
   /** Equipment quantities above zero, for the Operation Summary column. */
   equipment: string | null;
+  /** Financial-year-to-date bottling against the plant's targets. */
+  pace: BottlingPace;
+  health: PlantHealth;
 }
 
 export interface ReviewFile {
@@ -1080,6 +1142,70 @@ export interface GraphsMeta {
   month: string;
   months: string[];
   manHour: { enabled: boolean; hoursPerShift: number | null };
+}
+
+// ───────────────────────────────────────────── Operation Summary overview
+
+/** One report day: plants that filed Daily MIS out of the plants running that day. */
+export interface OverviewFilingDay {
+  date: string;
+  filed: number;
+  expected: number;
+}
+
+export interface OverviewMissedPlant {
+  plant: PlantRef;
+  /** Days in the period with no Daily MIS filed. */
+  days: number;
+}
+
+export interface OverviewMonthAccuracy {
+  month: string;
+  /** Average share of cylinders within ±50 g, 1 decimal; null with no usable report. */
+  pct: string | null;
+}
+
+export interface OverviewStockPlant {
+  plant: PlantRef;
+  /** Month-to-date stock gain (+) or loss (−), MT. */
+  mt: string;
+}
+
+export interface OverviewMonthExceptions {
+  month: string;
+  /** Daily Exception reports with a Yes line (an issue raised). */
+  raised: number;
+  /** Daily Exception reports filed with every line No. */
+  allClear: number;
+}
+
+export interface OverviewOpenException {
+  id: string;
+  plant: PlantRef;
+  reportDate: string;
+  /** First line answered Yes; null when the plant was not operational. */
+  line: number | null;
+  daysOpen: number;
+}
+
+export interface OperationOverview {
+  from: string;
+  to: string;
+  /** Plants in scope that were running at the end of the period. */
+  plantCount: number;
+  filing: {
+    days: OverviewFilingDay[];
+    /** Plants with the most days not filed, worst first. */
+    missed: OverviewMissedPlant[];
+  };
+  accuracy: { months: OverviewMonthAccuracy[] };
+  stock: { month: string; plants: OverviewStockPlant[] };
+  exceptions: {
+    months: OverviewMonthExceptions[];
+    /** Oldest first, capped; `openTotal` counts them all. */
+    open: OverviewOpenException[];
+    openTotal: number;
+  };
 }
 
 export interface SearchHit {

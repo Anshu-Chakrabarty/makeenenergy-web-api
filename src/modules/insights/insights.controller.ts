@@ -12,6 +12,7 @@ import {
   graphsExportSchema,
   graphsQuerySchema,
   manHourSettingSchema,
+  overviewQuerySchema,
   performanceQuerySchema,
   reviewExportSchema,
   reviewPackQuerySchema,
@@ -28,6 +29,7 @@ import {
   type GraphsMeta,
   type GraphsView,
   type ManHourSetting,
+  type OperationOverview,
   type PlantPerformance,
   type ReviewPack,
   type ReviewPackGrid,
@@ -38,9 +40,11 @@ import type { ResolvedAccess } from '../access/access.service';
 import { DashboardService } from './dashboard.service';
 import { GraphsService } from './graphs.service';
 import { InsightsExport } from './insights.export';
+import { OverviewService } from './overview.service';
 import { ReviewService } from './review.service';
 import { SearchService } from './search.service';
 
+class OverviewDto extends createZodDto(overviewQuerySchema) {}
 class DashboardQueryDto extends createZodDto(dashboardQuerySchema) {}
 class DashboardExportDto extends createZodDto(dashboardExportSchema) {}
 class PerformanceDto extends createZodDto(performanceQuerySchema) {}
@@ -165,8 +169,18 @@ export class SearchController {
 export class ReviewController {
   constructor(
     private readonly review: ReviewService,
+    private readonly overviewService: OverviewService,
     private readonly exports: InsightsExport,
   ) {}
+
+  @RequireModule('MANAGEMENT_REVIEW', 'VIEW')
+  @Get('overview')
+  overview(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: OverviewDto,
+  ): Promise<OperationOverview> {
+    return this.overviewService.overview(access, q);
+  }
 
   @RequireModule('MANAGEMENT_REVIEW', 'VIEW')
   @Get('preferred')

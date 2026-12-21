@@ -8,12 +8,20 @@ import {
   SearchController,
 } from './insights.controller';
 import { InsightsExport } from './insights.export';
+import { OverviewService } from './overview.service';
 import { ReviewService } from './review.service';
 import { SearchService } from './search.service';
 
 /** Dashboard, Management Review, Graphs and the command palette — read only (Phase 11). */
 @Module({
   controllers: [DashboardController, SearchController, ReviewController, GraphsController],
-  providers: [DashboardService, ReviewService, GraphsService, SearchService, InsightsExport],
+  providers: [
+    DashboardService,
+    ReviewService,
+    OverviewService,
+    GraphsService,
+    SearchService,
+    InsightsExport,
+  ],
 })
 export class InsightsModule {}

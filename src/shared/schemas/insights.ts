@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import {
   addDays,
+  daysBetween,
   firstDayOfMonth,
   isFutureIstDate,
   isFutureIstMonth,
@@ -23,6 +24,7 @@ export const INSIGHT_MESSAGES = {
   dateOrMonth: 'Choose a date or a month, not both.',
   plantRequired: 'Select plant',
   rangeTooLong: 'Choose at most 31 days.',
+  overviewTooLong: 'Choose at most 180 days.',
   hoursRequired: 'Enter the hours per shift (1–24) before switching the formula on.',
   searchTooShort: 'Type at least 2 characters.',
 } as const;
@@ -153,6 +155,34 @@ export const reviewExportSchema = reviewPackQuerySchema.and(
     layout: z.enum(REVIEW_LAYOUTS).default('standard'),
   }),
 );
+
+/** Longest period the Operation Summary charts read. */
+export const OVERVIEW_MAX_DAYS = 180;
+
+const requiredPastDate = z
+  .string()
+  .refine((v) => isIsoDate(v), FIELD_MESSAGES.dateInvalid)
+  .refine((v) => !isIsoDate(v) || !isFutureIstDate(v), FIELD_MESSAGES.dateFuture);
+
+/** Operation Summary: one period (from–to) on one plant or on every plant in scope. */
+export const overviewQuerySchema = z
+  .object({
+    plantId: z.uuid().optional(),
+    from: requiredPastDate,
+    to: requiredPastDate,
+  })
+  .superRefine((v, ctx) => {
+    if (!isIsoDate(v.from) || !isIsoDate(v.to)) return;
+    if (v.to < v.from)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['to'],
+        message: 'End date must be on or after start date.',
+      });
+    else if (daysBetween(v.from, v.to) + 1 > OVERVIEW_MAX_DAYS)
+      ctx.addIssue({ code: 'custom', path: ['to'], message: INSIGHT_MESSAGES.overviewTooLong });
+  });
+export type OverviewQuery = z.infer<typeof overviewQuerySchema>;
 
 export const COMPARISON_MODES = ['PLANTS', 'DATES'] as const;
 

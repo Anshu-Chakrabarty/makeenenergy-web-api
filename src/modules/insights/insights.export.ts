@@ -21,6 +21,7 @@ import {
   formatMonthYear,
   type DashboardQuery,
   type GraphsQuery,
+  type PlantHealthLevel,
   type ReviewLayout,
   type ReviewPackQuery,
 } from '../../shared';
@@ -29,6 +30,13 @@ import { AuditAction, AuditLogService } from '../audit-log/audit-log.service';
 import { DashboardService } from './dashboard.service';
 import { GraphsService } from './graphs.service';
 import { ReviewService } from './review.service';
+
+const HEALTH_TEXT: Readonly<Record<PlantHealthLevel, string>> = {
+  ATTENTION: 'Needs attention',
+  NO_REPORT: 'Awaiting report',
+  WATCH: 'Watch',
+  ON_TRACK: 'On track',
+};
 
 type Format = 'xlsx' | 'pdf';
 
@@ -222,6 +230,8 @@ export class InsightsExport {
       p.kind === 'DAY'
         ? `Day pack · ${formatDate(p.period)}`
         : `Month pack · ${formatMonthYear(p.period)}`;
+    const count = (level: PlantHealthLevel): number =>
+      p.rows.filter((r) => r.health.level === level).length;
     const sections: ReportSection[] = [
       {
         title: 'Count cards',
@@ -231,50 +241,51 @@ export class InsightsExport {
           cellColumn('Detail', 2, 40),
         ],
         rows: [
-          ['Plants filed', p.cards.filed, `of ${String(p.cards.total)}`],
-          ['Plants not filed', p.cards.notFiled, null],
+          ['Needs attention', count('ATTENTION'), 'A norm or contract limit is missed'],
+          ['Awaiting report', count('NO_REPORT'), 'Daily / Monthly MIS not filed'],
+          ['Watch', count('WATCH'), 'Worth a look'],
+          ['On track', count('ON_TRACK'), 'Inside every limit'],
           ['Open exceptions', p.cards.openExceptions, 'Pending or Partial'],
-          [
-            'Licences due',
-            p.cards.licencesDue,
-            `Due ${String(p.cards.licencesDue)} · Expired ${String(p.cards.licencesExpired)}`,
-          ],
         ],
       },
       {
-        title: 'Review pack',
+        title: 'Plant health',
         columns: [
           cellColumn('Plant', 0, 22),
-          cellColumn('Status', 1, 10),
-          cellColumn('Stock gain / loss (MT)', 2, 12, 3),
-          cellColumn('Sort-out ELD %', 3, 10, 2),
-          cellColumn('Sort-out OLD %', 4, 10, 2),
-          cellColumn('Breakdown (min)', 5, 10, 0),
-          cellColumn('Market returns', 6, 10, 0),
-          cellColumn('Accuracy 0 gms %', 7, 10, 2),
-          cellColumn('Exception highlight', 8, 36),
-          cellColumn('Lapse D / M / Y', 9, 12),
-          cellColumn('Projected bottling (MT)', 10, 14, 3),
-          cellColumn('Minimum bottling (MT)', 11, 14, 3),
-          cellColumn('Capacity (MTPA)', 12, 12, 3),
-          cellColumn('Production (MT)', 13, 12, 3),
-          cellColumn('Equipment', 14, 36),
+          cellColumn('Health', 1, 14),
+          cellColumn('Why', 2, 50),
+          cellColumn('MIS status', 3, 10),
+          cellColumn('Cylinders within ±50 g %', 4, 12, 2),
+          cellColumn('Sort-out ELD %', 5, 10, 2),
+          cellColumn('Sort-out OLD %', 6, 10, 2),
+          cellColumn('Breakdown (min)', 7, 10, 0),
+          cellColumn('Market returns', 8, 10, 0),
+          cellColumn('Exception report missed D / M / Y', 9, 14),
+          cellColumn('Bottled this FY (MT)', 10, 14, 3),
+          cellColumn('Minimum pace (MT)', 11, 14, 3),
+          cellColumn('Projected pace (MT)', 12, 14, 3),
+          cellColumn('Last year, same dates (MT)', 13, 14, 3),
+          cellColumn('Change on last year %', 14, 12, 1),
+          cellColumn('Capacity (MTPA)', 15, 12, 3),
+          cellColumn('Equipment', 16, 36),
         ],
         rows: p.rows.map((r) => [
           r.plant.name,
+          HEALTH_TEXT[r.health.level],
+          r.health.reasons.map((x) => x.text).join('; ') || null,
           r.status ? REPORT_STATUS_TEXT[r.status] : 'Not filed',
-          r.daily?.stockGainLoss ?? null,
+          r.daily?.accuracyWithin50 ?? null,
           r.daily?.eldPct ?? null,
           r.daily?.oldPct ?? null,
           r.daily?.breakdownMinutes ?? null,
           r.daily?.marketReturns ?? null,
-          r.daily?.accuracyZero ?? null,
-          r.exception.text,
           `${String(r.lapse.day)} / ${String(r.lapse.month)} / ${String(r.lapse.year)}`,
-          r.projectedBottling,
-          r.minimumBottling,
+          r.pace.bottledMt,
+          r.pace.minimumToDateMt,
+          r.pace.projectedToDateMt,
+          r.pace.lastYearMt,
+          r.pace.yoyPct,
           r.capacity,
-          r.production,
           r.equipment,
         ]),
       },
@@ -284,19 +295,13 @@ export class InsightsExport {
         title: 'Monthly highlight',
         columns: [
           cellColumn('Plant', 0, 22),
-          cellColumn('Production (MT)', 1, 14, 3),
-          cellColumn('Electricity (kW)', 2, 14, 2),
-          cellColumn('Diesel (L)', 3, 12, 2),
-          cellColumn('Cost / MT (Rs.)', 4, 12, 2),
-          cellColumn('Tender cost / MT (Rs.)', 5, 14, 2),
+          cellColumn('Cost / MT (Rs.)', 1, 12, 2),
+          cellColumn('Tender cost / MT (Rs.)', 2, 14, 2),
         ],
         rows: p.rows
           .filter((r) => r.monthly)
           .map((r) => [
             r.plant.name,
-            r.monthly?.production ?? null,
-            r.monthly?.electricity ?? null,
-            r.monthly?.diesel ?? null,
             r.monthly?.costPerMt ?? null,
             r.monthly?.tenderCostPerMt ?? null,
           ]),
