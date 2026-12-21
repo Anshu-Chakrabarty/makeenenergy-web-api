@@ -5,13 +5,16 @@ import {
   plantFilter,
   type PlantNeed,
 } from '../../common/access/plant-scope';
+import {
+  LICENCE_SETTING_KEY,
+  readLicenceSettings,
+} from '../../common/db/licence-settings';
 import { dayOf, isoDayOrNull, namesOf, personRef } from '../../common/db/people-names';
 import { AppError, ErrorCode } from '../../common/errors/app-error';
 import type { RequestContext } from '../../common/security/request-context';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService, type Tx } from '../../prisma/prisma.service';
 import {
-  DEFAULT_LICENCE_SETTINGS,
   INTERNAL_TESTING_LICENCE_TYPES,
   LICENCE_STATUS_LABEL,
   LICENCE_STATUS_RANK,
@@ -21,7 +24,6 @@ import {
   isLicenceExpiredVisible,
   istToday,
   licenceCategoryOf,
-  licenceSettingSchema,
   licenceStatus,
   type GridFilter,
   type GridSort,
@@ -47,7 +49,6 @@ import {
 import { AuditAction, AuditLogService } from '../audit-log/audit-log.service';
 
 const MODULE = 'LICENCES' as const;
-const LICENCE_SETTING_KEY = 'licences.settings';
 const NEED = {
   view: { module: MODULE, capability: 'VIEW' },
   submit: { module: MODULE, capability: 'SUBMIT' },
@@ -198,7 +199,11 @@ const licenceSelect = {
 } as const satisfies Prisma.LicenceSelect;
 type LicenceRecord = Prisma.LicenceGetPayload<{ select: typeof licenceSelect }>;
 
-export function toLicenceRow(r: LicenceRecord, today: string): LicenceRow {
+export function toLicenceRow(
+  r: LicenceRecord,
+  today: string,
+  dueRemindBeforeDays: number,
+): LicenceRow {
   const startDate = isoDayOrNull(r.startDate);
   const endDate = isoDayOrNull(r.endDate);
   return {
@@ -213,7 +218,7 @@ export function toLicenceRow(r: LicenceRecord, today: string): LicenceRow {
     frequency: r.frequency,
     remindBeforeDays: r.remindBeforeDays,
     status: licenceStatus(
-      { frequency: r.frequency, startDate, endDate, remindBeforeDays: r.remindBeforeDays },
+      { frequency: r.frequency, startDate, endDate, remindBeforeDays: dueRemindBeforeDays },
       today,
     ),
   };
@@ -236,19 +241,8 @@ export class LicencesService {
     return this.prisma.runAs({ userId: access.userId, isAdmin: access.isAdmin }, fn);
   }
 
-  private async readSettings(tx: Tx): Promise<LicenceSetting> {
-    const s = await tx.appSetting.findUnique({ where: { key: LICENCE_SETTING_KEY } });
-    const parsed = licenceSettingSchema.safeParse(s?.value);
-    return parsed.success
-      ? parsed.data
-      : {
-          dueRemindBeforeDays: DEFAULT_LICENCE_SETTINGS.dueRemindBeforeDays,
-          expiredVisibleDays: DEFAULT_LICENCE_SETTINGS.expiredVisibleDays,
-        };
-  }
-
   async settings(access: ResolvedAccess): Promise<LicenceSetting> {
-    return this.asActor(access, (tx) => this.readSettings(tx));
+    return this.asActor(access, (tx) => readLicenceSettings(tx));
   }
 
   async setSettings(
@@ -257,7 +251,7 @@ export class LicencesService {
     ctx: RequestContext,
   ): Promise<LicenceSetting> {
     return this.asActor(access, async (tx) => {
-      const before = await this.readSettings(tx);
+      const before = await readLicenceSettings(tx);
       const value = {
         dueRemindBeforeDays: input.dueRemindBeforeDays,
         expiredVisibleDays: input.expiredVisibleDays,
@@ -333,8 +327,8 @@ export class LicencesService {
       select: licenceSelect,
     });
     const today = istToday();
-    const settings = await this.readSettings(tx);
-    const all = records.map((r) => toLicenceRow(r, today));
+    const settings = await readLicenceSettings(tx);
+    const all = records.map((r) => toLicenceRow(r, today, settings.dueRemindBeforeDays));
     const nonStatusFilters = f.filters.filter((x) => x.field !== 'status');
     const withoutStatus = all.filter(
       (r) =>
@@ -408,10 +402,12 @@ export class LicencesService {
       r.remindUsers.map((u) => u.userId),
     );
     const canSubmit = canOnPlant(access, r.plantId, NEED.submit);
+    const settings = await readLicenceSettings(tx);
     return {
       ...toLicenceRow(
         { ...r, plant: { id: r.plant.id, name: r.plant.name, code: r.plant.code } },
         istToday(),
+        settings.dueRemindBeforeDays,
       ),
       version: r.version,
       notes: r.notes,

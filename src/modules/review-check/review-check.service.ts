@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { plantFilter, type PlantNeed } from '../../common/access/plant-scope';
+import { readLicenceSettings } from '../../common/db/licence-settings';
 import { isoDay } from '../../common/db/people-names';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -43,6 +44,7 @@ export class ReviewCheckService {
         orderBy: { name: 'asc' },
       });
       const ids = plants.map((p) => p.id);
+      const settings = await readLicenceSettings(tx);
       const observations = await tx.auditObservation.findMany({
         where: { plantId: { in: ids } },
         select: { plantId: true, status: true, targetDate: true, revisedTargetDate: true },
@@ -71,7 +73,7 @@ export class ReviewCheckService {
         const statutory = empty();
         const internal = empty();
         for (const l of licences.filter((x) => x.plantId === p.id)) {
-          const s = toLicenceRow(l, today).status;
+          const s = toLicenceRow(l, today, settings.dueRemindBeforeDays).status;
           const bucket = l.category === 'STATUTORY' ? statutory : internal;
           if (s === 'ACTIVE') bucket.active += 1;
           else if (s === 'DUE') bucket.due += 1;

@@ -9,14 +9,9 @@
  */
 import { existsSync } from 'node:fs';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { hashPassword, verifyPassword } from '../../src/common/crypto/password';
 import { PrismaClient } from '../../src/generated/prisma/client';
 import { PG_SESSION_OPTIONS } from '../../src/infra/pg-session';
-
-const EMAIL = 'ask@makeenenergy.com';
-const PASSWORD = 'Makeen@123';
-const NAME = 'Achanta Sai Kishore';
-const CODE = 'ASK';
+import { ensureDevAdmin } from '../../src/modules/auth/ensure-dev-admin';
 
 function required(name: string): string {
   const value = process.env[name];
@@ -37,59 +32,18 @@ async function main(): Promise<void> {
   });
 
   try {
-    const role = await prisma.role.findFirst({ where: { isAdmin: true }, select: { id: true } });
-    if (!role) {
-      console.log('No Admin role in this database yet. Run npm run db:seed first.');
+    const result = await ensureDevAdmin(prisma, pepper, process.env['NODE_ENV'] ?? 'development');
+    if (result === 'already') {
+      console.log('Admin sign-in already works for ask@makeenenergy.com.');
       return;
     }
-
-    const existing = await prisma.user.findUnique({
-      where: { email: EMAIL },
-      select: { id: true, passwordHash: true, baseRoleId: true },
-    });
-    const already =
-      typeof existing?.passwordHash === 'string' &&
-      (await verifyPassword(existing.passwordHash, PASSWORD, pepper));
-    if (already && existing.baseRoleId === role.id) {
-      console.log(`Admin sign-in already works for ${EMAIL}.`);
+    if (result === 'updated') {
+      console.log('Updated the admin password for ask@makeenenergy.com.');
       return;
     }
-
-    const passwordHash = await hashPassword(PASSWORD, pepper);
-    if (existing) {
-      await prisma.user.update({
-        where: { id: existing.id },
-        data: {
-          passwordHash,
-          mustSetPassword: false,
-          loginStatus: 'ACTIVE',
-          workingStatus: 'WORKING',
-          baseRoleId: role.id,
-          tokenVersion: { increment: 1 },
-        },
-      });
-      console.log(`Updated the admin password for ${EMAIL}.`);
-      return;
+    if (result === 'created') {
+      console.log('Created the admin sign-in for ask@makeenenergy.com.');
     }
-
-    const codeTaken = await prisma.user.findUnique({
-      where: { employeeCode: CODE },
-      select: { id: true },
-    });
-    await prisma.user.create({
-      data: {
-        employeeCode: codeTaken ? 'MEI-ASK' : CODE,
-        name: NAME,
-        email: EMAIL,
-        designation: 'Admin',
-        workingStatus: 'WORKING',
-        loginStatus: 'ACTIVE',
-        passwordHash,
-        mustSetPassword: false,
-        baseRoleId: role.id,
-      },
-    });
-    console.log(`Created the admin sign-in for ${EMAIL}.`);
   } finally {
     await prisma.$disconnect();
   }

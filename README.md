@@ -30,7 +30,7 @@ npm run start:dev         # http://localhost:4000
 
 This is the admin for local development. It is not the password for the live site.
 
-The password is stored as a hash that includes this computer's `PASSWORD_PEPPER`. A database copied from someone else rejects this password until the hash is rewritten. `npm run start:dev` does that automatically. `npm run db:admin` does only that step. Both refuse to run when `NODE_ENV=production`.
+The password is stored as a hash that includes this computer's `PASSWORD_PEPPER`. A database copied from someone else rejects this password until the hash is rewritten. In development the API does that rewrite on startup, using the same pepper login checks. `npm run start:dev` and `npm run db:admin` do the same step. All three refuse to run when `NODE_ENV=production`.
 
 ### Demo logins (local development only)
 
