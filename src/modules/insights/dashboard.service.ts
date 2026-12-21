@@ -6,6 +6,7 @@ import {
   type PlantNeed,
   type PlantScope,
 } from '../../common/access/plant-scope';
+import { readLicenceSettings } from '../../common/db/licence-settings';
 import { isoDay, isoDayOrNull, namesOf } from '../../common/db/people-names';
 import { Prisma } from '../../generated/prisma/client';
 import {
@@ -407,6 +408,8 @@ export class DashboardService {
     const plantIds = ids(scope);
     if (plantIds !== null && plantIds.length === 0) return [];
     const today = istToday();
+    const settings = await readLicenceSettings(tx);
+    const dueDays = settings.dueRemindBeforeDays;
     const candidates = await tx.$queryRaw<{ id: string }[]>`
       SELECT l.id
         FROM licences l
@@ -415,7 +418,7 @@ export class DashboardService {
          AND l.frequency::text <> 'NA'
          AND l.start_date IS NOT NULL
          AND l.end_date IS NOT NULL
-         AND ${today}::date >= (l.end_date - l.remind_before_days)
+         AND ${today}::date >= (l.end_date - ${dueDays}::integer)
          AND (${plantIds}::uuid[] IS NULL OR l.plant_id = ANY(${plantIds}::uuid[]))`;
     if (candidates.length === 0) return [];
     const rows = await tx.licence.findMany({
@@ -439,7 +442,7 @@ export class DashboardService {
           frequency: r.frequency,
           startDate: isoDayOrNull(r.startDate),
           endDate,
-          remindBeforeDays: r.remindBeforeDays,
+          remindBeforeDays: dueDays,
         },
         today,
       );

@@ -437,13 +437,16 @@ describe('Licences (LIC-*, CARD-7, BTN-P7)', () => {
            JOIN plants p ON p.id = l.plant_id WHERE p.deleted_at IS NULL AND l.category = $1`,
         [category],
       );
+      const settings = (
+        await call(admin, 'get', '/api/licences/settings').expect(200)
+      ).body as { dueRemindBeforeDays: number };
       const s = sql.rows.map((l) =>
         licenceStatus(
           {
             frequency: l.frequency,
             startDate: iso(l.start_date),
             endDate: iso(l.end_date),
-            remindBeforeDays: l.remind_before_days,
+            remindBeforeDays: settings.dueRemindBeforeDays,
           },
           today,
         ),

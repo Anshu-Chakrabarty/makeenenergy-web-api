@@ -115,13 +115,16 @@ describe('Dashboard (DASH-1…9, CARD-0/1, BTN-D1…D4)', () => {
       `SELECT l.frequency, l.start_date::text, l.end_date::text, l.remind_before_days
          FROM licences l JOIN plants p ON p.id = l.plant_id WHERE p.deleted_at IS NULL`,
     );
+    const settings = (await call(admin, 'get', '/api/licences/settings').expect(200)).body as {
+      dueRemindBeforeDays: number;
+    };
     const statuses = lic.rows.map((r) =>
       licenceStatus(
         {
           frequency: r.frequency,
           startDate: r.start_date,
           endDate: r.end_date,
-          remindBeforeDays: r.remind_before_days,
+          remindBeforeDays: settings.dueRemindBeforeDays,
         },
         istToday(),
       ),

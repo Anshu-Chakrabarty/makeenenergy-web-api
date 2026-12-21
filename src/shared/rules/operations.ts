@@ -96,7 +96,7 @@ export type VisibleLicenceStatus = (typeof VISIBLE_LICENCE_STATUSES)[number];
 export const DEFAULT_LICENCE_TABLE_STATUSES = ['NOT_INITIATED', 'EXPIRED', 'DUE'] as const;
 export type DefaultLicenceTableStatus = (typeof DEFAULT_LICENCE_TABLE_STATUSES)[number];
 
-/** Admin-tunable defaults: Due window and how long Expired rows stay on the table. */
+/** Admin-tunable: Due window and how long Expired rows stay on the table. */
 export const DEFAULT_LICENCE_SETTINGS = {
   dueRemindBeforeDays: 10,
   expiredVisibleDays: 30,
@@ -119,8 +119,9 @@ export const LICENCE_STATUS_LABEL: Readonly<Record<LicenceStatus, string>> = {
  *   Due             — today ≥ end date − remind-before days (and before the end date)
  *   Active          — otherwise (also when there is no end date)
  *
- * Due window is per licence (`remindBeforeDays`). New licences default to
- * `DEFAULT_LICENCE_SETTINGS.dueRemindBeforeDays` (Admin-tunable).
+ * Table Due status uses the Admin Due window (`dueRemindBeforeDays`). Each licence still
+ * stores `remindBeforeDays` for reminder notices; new licences default that field to the
+ * Admin window.
  */
 export function licenceStatus(
   l: {

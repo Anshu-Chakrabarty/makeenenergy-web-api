@@ -7,6 +7,7 @@ import {
   type PlantScope,
 } from '../../common/access/plant-scope';
 import { lapseDaysByPlant, lapseStartDate } from '../../common/db/lapse';
+import { readLicenceSettings } from '../../common/db/licence-settings';
 import { dayOf, isoDay, isoDayOrNull } from '../../common/db/people-names';
 import { AppError, ErrorCode } from '../../common/errors/app-error';
 import { Prisma } from '../../generated/prisma/client';
@@ -21,7 +22,6 @@ import {
   formatDate,
   istToday,
   lastDayOfMonth,
-  DEFAULT_LICENCE_SETTINGS,
   isLicenceExpiredVisible,
   licenceStatus,
   monthOf,
@@ -540,9 +540,10 @@ export class ReviewService {
       });
 
       // Match Licences / Dashboard: statutory only, and expired only while still visible.
+      const settings = await readLicenceSettings(tx);
       const licences = await tx.licence.findMany({
         where: { plantId: { in: ids }, category: 'STATUTORY' },
-        select: { frequency: true, startDate: true, endDate: true, remindBeforeDays: true },
+        select: { frequency: true, startDate: true, endDate: true },
       });
       let licencesDue = 0;
       let licencesExpired = 0;
@@ -553,14 +554,14 @@ export class ReviewService {
             frequency: l.frequency,
             startDate: isoDayOrNull(l.startDate),
             endDate,
-            remindBeforeDays: l.remindBeforeDays,
+            remindBeforeDays: settings.dueRemindBeforeDays,
           },
           to,
         );
         if (s === 'DUE') licencesDue += 1;
         else if (
           s === 'EXPIRED' &&
-          isLicenceExpiredVisible(endDate, to, DEFAULT_LICENCE_SETTINGS.expiredVisibleDays)
+          isLicenceExpiredVisible(endDate, to, settings.expiredVisibleDays)
         ) {
           licencesExpired += 1;
         }
