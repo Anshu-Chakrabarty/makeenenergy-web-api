@@ -18,7 +18,7 @@ import {
 } from '../ist';
 import { FIELD_MESSAGES } from './field-values';
 import { MONTHLY_MIS_MESSAGES } from './monthly-mis';
-import { gridQueryShape, type GridFieldMap } from './grid';
+import { gridQueryShape, plantIdsFilterField, type GridFieldMap } from './grid';
 
 export const INSIGHT_MESSAGES = {
   dateOrMonth: 'Choose a date or a month, not both.',
@@ -212,6 +212,12 @@ export const graphsQuerySchema = z.object({
 });
 export type GraphsQuery = z.infer<typeof graphsQuerySchema>;
 
+/** Plant trends: the plants to compare (blank = every plant this login may open) and the last month. */
+export const plantTrendsQuerySchema = z.object({
+  plantIds: plantIdsFilterField(),
+  month: pastMonth,
+});
+export type PlantTrendsQuery = z.infer<typeof plantTrendsQuerySchema>;
 export const graphsExportSchema = graphsQuerySchema.extend({ format: z.enum(['xlsx', 'pdf']) });
 
 /** GR-4 switch: production ÷ (shifts × hours per shift), Off by default (Admin). */

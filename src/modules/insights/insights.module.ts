@@ -9,6 +9,7 @@ import {
 } from './insights.controller';
 import { InsightsExport } from './insights.export';
 import { OverviewService } from './overview.service';
+import { PlantTrendsService } from './plant-trends.service';
 import { ReviewService } from './review.service';
 import { SearchService } from './search.service';
 
@@ -19,6 +20,7 @@ import { SearchService } from './search.service';
     DashboardService,
     ReviewService,
     OverviewService,
+    PlantTrendsService,
     GraphsService,
     SearchService,
     InsightsExport,

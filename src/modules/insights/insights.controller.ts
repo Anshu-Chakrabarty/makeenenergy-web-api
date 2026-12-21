@@ -14,6 +14,7 @@ import {
   manHourSettingSchema,
   overviewQuerySchema,
   performanceQuerySchema,
+  plantTrendsQuerySchema,
   reviewExportSchema,
   reviewPackQuerySchema,
   searchQuerySchema,
@@ -31,6 +32,7 @@ import {
   type ManHourSetting,
   type OperationOverview,
   type PlantPerformance,
+  type PlantTrends,
   type ReviewPack,
   type ReviewPackGrid,
   type ReviewPackHeader,
@@ -41,6 +43,7 @@ import { DashboardService } from './dashboard.service';
 import { GraphsService } from './graphs.service';
 import { InsightsExport } from './insights.export';
 import { OverviewService } from './overview.service';
+import { PlantTrendsService } from './plant-trends.service';
 import { ReviewService } from './review.service';
 import { SearchService } from './search.service';
 
@@ -51,6 +54,7 @@ class PerformanceDto extends createZodDto(performanceQuerySchema) {}
 class ReviewPackDto extends createZodDto(reviewPackQuerySchema) {}
 class ReviewExportDto extends createZodDto(reviewExportSchema) {}
 class ComparisonDto extends createZodDto(comparisonQuerySchema) {}
+class PlantTrendsDto extends createZodDto(plantTrendsQuerySchema) {}
 class GraphsQueryDto extends createZodDto(graphsQuerySchema) {}
 class GraphsExportDto extends createZodDto(graphsExportSchema) {}
 class ManHourDto extends createZodDto(manHourSettingSchema) {}
@@ -245,6 +249,7 @@ export class ReviewController {
 export class GraphsController {
   constructor(
     private readonly graphs: GraphsService,
+    private readonly trends: PlantTrendsService,
     private readonly exports: InsightsExport,
   ) {}
 
@@ -266,6 +271,16 @@ export class GraphsController {
   ): Promise<void> {
     const { format, ...filter } = q;
     sendFile(res, await this.exports.graphsFile(access, filter, format, requestContext(req)));
+  }
+
+  /** One, several or all plants side by side (blank plantIds = every plant this login may open). */
+  @RequireModule('GRAPHS', 'VIEW')
+  @Get('plants')
+  plants(
+    @CurrentAccess() access: ResolvedAccess,
+    @Query() q: PlantTrendsDto,
+  ): Promise<PlantTrends> {
+    return this.trends.trends(access, q);
   }
 
   @RequireModule('GRAPHS', 'VIEW')

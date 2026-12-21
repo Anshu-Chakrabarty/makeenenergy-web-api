@@ -1207,7 +1207,40 @@ export interface OperationOverview {
     openTotal: number;
   };
 }
+/** One plant's approved monthly figures for the plant-trend charts (null = no approved figure). */
+export interface PlantTrendMonth {
+  month: string;
+  dieselDg: number | null;
+  dieselFireEngine: number | null;
+  ebUnits: number | null;
+  dgUnits: number | null;
+  /** Spare-part use, % of the month. */
+  caps: number | null;
+  seals: number | null;
+  oRings: number | null;
+  valves: number | null;
+  /** Filling accuracy bands, % of cylinders filled (weighted by cylinders filled per day). */
+  zero: number | null;
+  p50: number | null;
+  p100: number | null;
+  beyond: number | null;
+  /** Cylinders filled on the approved days of the month; the weight for combining plants. */
+  fills: number;
+}
 
+export interface PlantTrend {
+  plant: PlantRef;
+  months: PlantTrendMonth[];
+}
+
+/** Monthly diesel, power, spares and filling figures for one, several or all plants. */
+export interface PlantTrends {
+  /** Month the window ends on. */
+  month: string;
+  /** Oldest first. */
+  months: string[];
+  plants: PlantTrend[];
+}
 export interface SearchHit {
   kind: 'PLANT' | 'DAILY_MIS' | 'MONTHLY_MIS' | 'EXCEPTION' | 'LICENCE' | 'AUDIT';
   id: string;
