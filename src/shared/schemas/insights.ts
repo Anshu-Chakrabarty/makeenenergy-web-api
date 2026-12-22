@@ -164,10 +164,11 @@ const requiredPastDate = z
   .refine((v) => isIsoDate(v), FIELD_MESSAGES.dateInvalid)
   .refine((v) => !isIsoDate(v) || !isFutureIstDate(v), FIELD_MESSAGES.dateFuture);
 
-/** Operation Summary: one period (from–to) on one plant or on every plant in scope. */
+/** Filing and exceptions overview: one period (from–to) on one plant, several, or every plant in scope. */
 export const overviewQuerySchema = z
   .object({
     plantId: z.uuid().optional(),
+    plantIds: plantIdsFilterField(),
     from: requiredPastDate,
     to: requiredPastDate,
   })

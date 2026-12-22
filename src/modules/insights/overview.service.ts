@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { plantFilter } from '../../common/access/plant-scope';
+import { plantFilterMany } from '../../common/access/plant-scope';
 import { dayOf, isoDay } from '../../common/db/people-names';
 import {
   addDays,
@@ -43,7 +43,7 @@ export class OverviewService {
   }
 
   async overview(access: ResolvedAccess, q: OverviewQuery): Promise<OperationOverview> {
-    const scope = plantFilter(access, q.plantId, REVIEW_NEED.view);
+    const scope = plantFilterMany(access, q.plantId, q.plantIds, REVIEW_NEED.view);
     const today = istToday();
     // Data runs to the period's end or today; a day's Daily MIS is not due until it has passed.
     const through = q.to < today ? q.to : today;
