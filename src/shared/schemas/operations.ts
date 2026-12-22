@@ -19,7 +19,6 @@ import {
   CHECK_STATUSES,
   LICENCE_STATUSES,
   OBSERVATION_URGENCIES,
-  auditEndDate,
 } from '../rules/operations';
 import { FIELD_MESSAGES, decimalValue, intValue, textValue } from './field-values';
 import { gridQueryShape, type GridFieldMap } from './grid';
@@ -54,7 +53,6 @@ export const OPERATIONS_MESSAGES = {
   endRequired: 'Enter the end date (dd-mm-yyyy).',
   endInvalid: 'Enter a valid end date (dd-mm-yyyy).',
   endBeforeStart: 'The end date cannot be before the start date.',
-  endDateFromFrequency: 'The end date is set from the start date and frequency.',
   dateOutsideWindow: 'Choose a date within the last 3 months, up to today.',
   revisedBeforeTarget: 'The revised target date cannot be before the target date.',
   observationNotFound: 'This observation no longer exists. Reload the audit.',
@@ -291,7 +289,7 @@ export const auditSaveSchema = z
   .superRefine((v, ctx) => {
     checkDates(v, ctx);
     // New audits only (no version): Start must sit in the last-3-months window through today.
-    // End date is the frequency period from that start, so it may fall after today.
+    // End date is chosen by the user (on or after Start, checked above); it may fall after today.
     // Existing audits keep their historical dates so edits do not break.
     if (v.version === undefined) {
       const window = lastExactThreeMonthsRange();
@@ -300,13 +298,6 @@ export const auditSaveSchema = z
           code: 'custom',
           path: ['startDate'],
           message: OPERATIONS_MESSAGES.dateOutsideWindow,
-        });
-      }
-      if (v.endDate !== auditEndDate(v.startDate, v.frequency)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['endDate'],
-          message: OPERATIONS_MESSAGES.endDateFromFrequency,
         });
       }
       const allowedFy = new Set([financialYearOf(window.from), financialYearOf(window.to)]);
@@ -453,3 +444,4 @@ export type ReviewCheckFilter = z.infer<typeof reviewCheckQuerySchema>;
 export const reviewCheckExportSchema = reviewCheckQuerySchema.extend({
   format: z.enum(['xlsx', 'pdf']),
 });
+
