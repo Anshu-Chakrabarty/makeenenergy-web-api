@@ -280,9 +280,9 @@ export class AuditsService {
         urgency: worst ?? null,
       };
     });
-    if (f.status === 'COMPLIED') rows = rows.filter((r) => r.counts.complied > 0);
-    if (f.status === 'PENDING') rows = rows.filter((r) => r.counts.pending > 0);
-    if (f.status === 'OVERDUE') rows = rows.filter((r) => r.counts.overdue > 0);
+    if (f.status === 'COMPLIED') rows = rows.filter((r) => r.urgency === 'COMPLIED');
+    if (f.status === 'PENDING') rows = rows.filter((r) => r.urgency === 'PENDING');
+    if (f.status === 'OVERDUE') rows = rows.filter((r) => r.urgency === 'OVERDUE');
     rows = rows.filter(
       (r) =>
         (!f.q || matchesSearch(r, f.q)) && (f.filters ?? []).every((flt) => matchesGridFilter(r, flt)),
