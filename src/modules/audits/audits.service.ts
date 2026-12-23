@@ -281,7 +281,9 @@ export class AuditsService {
       };
     });
     if (f.status === 'COMPLIED') rows = rows.filter((r) => r.urgency === 'COMPLIED');
-    if (f.status === 'PENDING') rows = rows.filter((r) => r.urgency === 'PENDING');
+    // The Status column shows Due soon as Pending, so Pending includes both.
+    if (f.status === 'PENDING')
+      rows = rows.filter((r) => r.urgency === 'PENDING' || r.urgency === 'DUE_SOON');
     if (f.status === 'OVERDUE') rows = rows.filter((r) => r.urgency === 'OVERDUE');
     rows = rows.filter(
       (r) =>
