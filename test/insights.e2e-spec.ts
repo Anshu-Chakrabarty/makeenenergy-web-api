@@ -10,6 +10,7 @@ import {
   INSIGHT_MESSAGES,
   addDays,
   istToday,
+  isLicenceExpiredVisible,
   licenceStatus,
   observationUrgency,
   sumDecimals,
@@ -107,18 +108,21 @@ describe('Dashboard (DASH-1…9, CARD-0/1, BTN-D1…D4)', () => {
     expect(v.cards.openExceptions).toEqual({ pending: 5, partial: 2 });
 
     const lic = await db.query<{
+      category: string;
       frequency: RenewalFrequency;
       start_date: string | null;
       end_date: string | null;
-      remind_before_days: number;
     }>(
-      `SELECT l.frequency, l.start_date::text, l.end_date::text, l.remind_before_days
+      `SELECT l.category::text, l.frequency, l.start_date::text, l.end_date::text
          FROM licences l JOIN plants p ON p.id = l.plant_id WHERE p.deleted_at IS NULL`,
     );
     const settings = (await call(admin, 'get', '/api/licences/settings').expect(200)).body as {
       dueRemindBeforeDays: number;
+      expiredVisibleDays: number;
     };
-    const statuses = lic.rows.map((r) =>
+    const today = istToday();
+    const statutory = lic.rows.filter((r) => r.category === 'STATUTORY');
+    const statuses = statutory.map((r) =>
       licenceStatus(
         {
           frequency: r.frequency,
@@ -126,12 +130,16 @@ describe('Dashboard (DASH-1…9, CARD-0/1, BTN-D1…D4)', () => {
           endDate: r.end_date,
           remindBeforeDays: settings.dueRemindBeforeDays,
         },
-        istToday(),
+        today,
       ),
     );
     expect(v.cards.licences).toEqual({
       due: statuses.filter((s) => s === 'DUE').length,
-      expired: statuses.filter((s) => s === 'EXPIRED').length,
+      expired: statutory.filter(
+        (r, i) =>
+          statuses[i] === 'EXPIRED' &&
+          isLicenceExpiredVisible(r.end_date, today, settings.expiredVisibleDays),
+      ).length,
     });
     // D-142: the full dashboard has its Audit overdue card and both lists match their cards.
     expect(v.cards.auditOverdue).not.toBeNull();
@@ -158,19 +166,17 @@ describe('Dashboard (DASH-1…9, CARD-0/1, BTN-D1…D4)', () => {
     expect(v.openExceptions?.map((r) => r.status).filter((s) => s === 'PARTIAL')).toHaveLength(2);
   });
 
-  it('Reports not initiated on the seed day = 4 plants with neither report (D-18)', async () => {
+  it('Reports not initiated on the seed day matches the Exceptions list', async () => {
     const admin = await as(ANITA);
     const v = (await call(admin, 'get', `/api/dashboard?date=${SEED_DAY}`).expect(200))
       .body as DashboardView;
     const sql = await count(
       `SELECT count(*)::int n FROM plants p
         WHERE p.deleted_at IS NULL AND p.status = 'WORKING' AND p.start_date <= $1::date
-          AND NOT EXISTS (SELECT 1 FROM daily_mis m WHERE m.plant_id = p.id AND m.report_date = $1::date)
           AND NOT EXISTS (SELECT 1 FROM daily_exceptions x WHERE x.plant_id = p.id AND x.report_date = $1::date)`,
       [SEED_DAY],
     );
     expect(v.cards.notInitiated).toBe(sql);
-    expect(v.cards.notInitiated).toBe(4);
     expect(v.cards.notInitiatedDate).toBe(SEED_DAY);
   });
 

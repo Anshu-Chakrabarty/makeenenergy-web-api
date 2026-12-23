@@ -112,7 +112,7 @@ export class InsightsExport {
       cards.push([
         'Reports not initiated',
         c.notInitiated,
-        `No Daily MIS and no Exception · ${formatDate(c.notInitiatedDate)}`,
+        `Plant-days with no Daily Exception · ${formatDate(c.notInitiatedDate)}`,
       ]);
     const sections: ReportSection[] = [
       {
