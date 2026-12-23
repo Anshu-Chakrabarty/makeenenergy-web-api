@@ -200,3 +200,9 @@ export const lapseNoteSchema = z.object({
     .max(300, DAILY_EXCEPTION_MESSAGES.noteRequired),
 });
 export type LapseNoteInput = z.infer<typeof lapseNoteSchema>;
+
+export const lapseNoteDeleteSchema = z.object({
+  plantId: z.uuid({ error: FIELD_MESSAGES.plantRequired }),
+  date: pastIsoDate(),
+});
+export type LapseNoteDeleteInput = z.infer<typeof lapseNoteDeleteSchema>;

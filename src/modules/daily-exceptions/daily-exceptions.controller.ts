@@ -28,6 +28,7 @@ import {
   dailyExceptionBodySchema,
   dailyExceptionExportSchema,
   dailyExceptionQuerySchema,
+  lapseNoteDeleteSchema,
   lapseNoteSchema,
   type DailyExceptionDetail,
   type DailyExceptionPage,
@@ -43,6 +44,7 @@ class QueryDto extends createZodDto(dailyExceptionQuerySchema) {}
 class ExportDto extends createZodDto(dailyExceptionExportSchema) {}
 class SaveDto extends createZodDto(dailyExceptionBodySchema) {}
 class LapseNoteDto extends createZodDto(lapseNoteSchema) {}
+class LapseNoteDeleteDto extends createZodDto(lapseNoteDeleteSchema) {}
 class FileParamDto extends createZodDto(z.object({ id: z.uuid(), fileId: z.uuid() })) {}
 
 /** Daily Exceptions (module DAILY_EXCEPTIONS). Static paths come before `:id`. No Approve. */
@@ -80,6 +82,16 @@ export class DailyExceptionsController {
     @Req() req: Request,
   ): Promise<{ plantId: string; date: string; note: string }> {
     return this.exceptions.saveLapseNote(access, body, requestContext(req));
+  }
+
+  @RequireModule('DAILY_EXCEPTIONS', 'SUBMIT')
+  @Delete('lapse-notes')
+  removeLapseNote(
+    @CurrentAccess() access: ResolvedAccess,
+    @Body() body: LapseNoteDeleteDto,
+    @Req() req: Request,
+  ): Promise<{ plantId: string; date: string; deleted: boolean }> {
+    return this.exceptions.removeLapseNote(access, body, requestContext(req));
   }
 
   @RequireModule('DAILY_EXCEPTIONS', 'SUBMIT')
