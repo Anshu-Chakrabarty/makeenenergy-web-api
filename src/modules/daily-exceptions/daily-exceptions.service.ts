@@ -41,6 +41,7 @@ import {
   type ExceptionRowStatus,
   type ExceptionStatus,
   type LapseCounts,
+  type LapseNoteDeleteInput,
   type LapseNoteInput,
   type PersonRef,
 } from '../../shared';
@@ -836,6 +837,36 @@ export class DailyExceptionsService {
         tx,
       );
       return { plantId: note.plantId, date: iso(note.date), note: note.note };
+    });
+  }
+
+  /** Remove an optional missed-day note (DEX-S7). */
+  async removeLapseNote(
+    access: ResolvedAccess,
+    input: LapseNoteDeleteInput,
+    ctx: RequestContext,
+  ): Promise<{ plantId: string; date: string; deleted: boolean }> {
+    assertPlant(access, input.plantId, NEED.submit);
+    return this.asActor(access, async (tx) => {
+      await this.plantExists(tx, input.plantId);
+      const date = dateOf(input.date);
+      const removed = await tx.lapseNote.deleteMany({
+        where: { plantId: input.plantId, date },
+      });
+      if (removed.count > 0) {
+        await this.audit.record(
+          {
+            action: AuditAction.DELETE,
+            entity: 'lapse_note',
+            entityId: `${input.plantId}:${input.date}`,
+            plantId: input.plantId,
+            actorId: access.userId,
+            ctx,
+          },
+          tx,
+        );
+      }
+      return { plantId: input.plantId, date: input.date, deleted: removed.count > 0 };
     });
   }
 }
