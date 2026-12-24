@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { plantFilter, type PlantNeed } from '../../common/access/plant-scope';
 import { readLicenceSettings } from '../../common/db/licence-settings';
-import { isoDay } from '../../common/db/people-names';
+import { isoDay, isoDayOrNull } from '../../common/db/people-names';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   CHECK_STATUS_RANK,
+  isLicenceExpiredVisible,
   istToday,
   reviewCheckStatus,
   type ReviewCheckFilter,
@@ -77,7 +78,11 @@ export class ReviewCheckService {
           const bucket = l.category === 'STATUTORY' ? statutory : internal;
           if (s === 'ACTIVE') bucket.active += 1;
           else if (s === 'DUE') bucket.due += 1;
-          else if (s === 'EXPIRED') bucket.expired += 1;
+          else if (
+            s === 'EXPIRED' &&
+            isLicenceExpiredVisible(isoDayOrNull(l.endDate), today, settings.expiredVisibleDays)
+          )
+            bucket.expired += 1;
         }
         const contractEnd = isoDay(p.endDate);
         const criticalItems =

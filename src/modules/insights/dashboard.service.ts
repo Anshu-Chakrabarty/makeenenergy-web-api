@@ -20,6 +20,7 @@ import {
   istToday,
   waitingDays,
   lastDayOfMonth,
+  isLicenceExpiredVisible,
   LICENCE_STATUS_RANK,
   licenceStatus,
   monthOf,
@@ -150,9 +151,10 @@ export class DashboardService {
           ctx.reportsVisible
             ? this.notInitiated(
                 tx,
-                ctx.plantId !== undefined
-                  ? { all: false, plantIds: [ctx.plantId] }
-                  : plantScope(access, DASHBOARD),
+                ctx.exceptions ??
+                  (ctx.plantId !== undefined
+                    ? { all: false, plantIds: [ctx.plantId] }
+                    : plantScope(access, DASHBOARD)),
                 ctx.notInitiatedDate,
               )
             : Promise.resolve(null),
@@ -400,8 +402,9 @@ export class DashboardService {
   }
 
   /**
-   * DASH-3: every licence Due or Expired today (status from the shared rule, never stored),
-   * Expired first (longest ago first), then Due (soonest first). The card counts all of them.
+   * DASH-3: statutory licences Due or still-visible Expired today (status from the shared rule,
+   * never stored). Expired rows use the same visibility window as the License list. Expired first
+   * (longest ago first), then Due (soonest first). The card counts all of them.
    * The database narrows to Due/Expired candidates first so the page never loads every licence.
    */
   private async licenceRows(tx: Tx, scope: PlantScope): Promise<DashboardLicenceRow[]> {
@@ -410,6 +413,7 @@ export class DashboardService {
     const today = istToday();
     const settings = await readLicenceSettings(tx);
     const dueDays = settings.dueRemindBeforeDays;
+    const expiredVisibleDays = settings.expiredVisibleDays;
     const candidates = await tx.$queryRaw<{ id: string }[]>`
       SELECT l.id
         FROM licences l
@@ -447,6 +451,7 @@ export class DashboardService {
         today,
       );
       if ((s !== 'DUE' && s !== 'EXPIRED') || endDate === null) continue;
+      if (s === 'EXPIRED' && !isLicenceExpiredVisible(endDate, today, expiredVisibleDays)) continue;
       out.push({
         id: r.id,
         plant: r.plant,
@@ -516,18 +521,18 @@ export class DashboardService {
   }
 
   /**
-   * DASH-4 / D-18: WORKING plants (started by that day) with neither a Daily MIS nor a Daily
-   * Exception row — any status, Draft included — for the day.
+   * DASH-4: WORKING plants (started by that day) with no Daily Exception row for the day.
+   * Same plant-days as the Exceptions list filtered to Not Initiated.
    */
   private async notInitiated(tx: Tx, scope: PlantScope, day: string): Promise<number> {
     const list = ids(scope);
     if (list !== null && list.length === 0) return 0;
+    const on = day < istToday() ? day : istToday();
     const rows = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`
       SELECT count(*)::int AS n FROM plants p
-       WHERE p.deleted_at IS NULL AND p.status = 'WORKING' AND p.start_date <= ${day}::date
+       WHERE p.deleted_at IS NULL AND p.status = 'WORKING' AND p.start_date <= ${on}::date
          AND (${list}::uuid[] IS NULL OR p.id = ANY(${list}::uuid[]))
-         AND NOT EXISTS (SELECT 1 FROM daily_mis m WHERE m.plant_id = p.id AND m.report_date = ${day}::date)
-         AND NOT EXISTS (SELECT 1 FROM daily_exceptions e WHERE e.plant_id = p.id AND e.report_date = ${day}::date)`);
+         AND NOT EXISTS (SELECT 1 FROM daily_exceptions e WHERE e.plant_id = p.id AND e.report_date = ${on}::date)`);
     return rows[0]?.n ?? 0;
   }
 

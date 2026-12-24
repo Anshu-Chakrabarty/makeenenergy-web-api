@@ -850,21 +850,23 @@ export class DailyExceptionsService {
     return this.asActor(access, async (tx) => {
       await this.plantExists(tx, input.plantId);
       const date = dateOf(input.date);
-      await tx.lapseNote.deleteMany({
+      const removed = await tx.lapseNote.deleteMany({
         where: { plantId: input.plantId, date },
       });
-      await this.audit.record(
-        {
-          action: AuditAction.DELETE,
-          entity: 'lapse_note',
-          entityId: `${input.plantId}:${input.date}`,
-          plantId: input.plantId,
-          actorId: access.userId,
-          ctx,
-        },
-        tx,
-      );
-      return { plantId: input.plantId, date: input.date, deleted: true };
+      if (removed.count > 0) {
+        await this.audit.record(
+          {
+            action: AuditAction.DELETE,
+            entity: 'lapse_note',
+            entityId: `${input.plantId}:${input.date}`,
+            plantId: input.plantId,
+            actorId: access.userId,
+            ctx,
+          },
+          tx,
+        );
+      }
+      return { plantId: input.plantId, date: input.date, deleted: removed.count > 0 };
     });
   }
 }
