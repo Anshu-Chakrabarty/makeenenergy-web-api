@@ -188,6 +188,10 @@ function plantNamesOf(row: PersonRow): string {
   return row.plants.map((p) => p.name).join(', ');
 }
 
+function emptyPlantLabel(row: PersonRow): string {
+  return row.role?.name.toLowerCase() === 'admin' ? 'All plants' : 'No plant assigned';
+}
+
 function roleNamesOf(row: PersonRow): string {
   const names = new Set(row.plants.map((p) => p.role.name));
   if (row.role) names.add(row.role.name);
@@ -197,6 +201,9 @@ function roleNamesOf(row: PersonRow): string {
 function matchesDerivedFilter(row: PersonRow, f: GridFilter): boolean {
   switch (f.field) {
     case 'plant':
+      if (row.plants.length === 0) {
+        return matchesText(emptyPlantLabel(row), f);
+      }
       if (f.op === 'equals' || f.op === 'startsWith') {
         return row.plants.some((p) => matchesText(p.name, f));
       }
