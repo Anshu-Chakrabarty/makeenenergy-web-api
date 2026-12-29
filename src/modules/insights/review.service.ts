@@ -381,20 +381,25 @@ export class ReviewService {
     const scope = plantFilter(access, undefined, REVIEW_NEED.view);
     if (!scope.all && scope.plantIds.length === 0) return null;
     return this.asActor(access, async (tx) => {
-      const plantClause = scope.all ? {} : { plantId: { in: scope.plantIds } };
+      // Same plants as comparison: working, not deleted, in the caller's scope.
+      const plant = {
+        deletedAt: null,
+        status: 'WORKING' as const,
+        ...(scope.all ? {} : { id: { in: scope.plantIds } }),
+      };
       const yesterday = this.defaultDate();
       const thisMonth = monthOf(istToday());
       const [yesterdayCount, latestDaily, latestMonthly] = await Promise.all([
         tx.dailyMis.count({
           where: {
-            ...plantClause,
+            plant,
             status: 'APPROVED',
             reportDate: dayOf(yesterday),
           },
         }),
         tx.dailyMis.findFirst({
           where: {
-            ...plantClause,
+            plant,
             status: 'APPROVED',
             reportDate: { lte: dayOf(yesterday) },
           },
@@ -403,7 +408,7 @@ export class ReviewService {
         }),
         tx.monthlyMis.findFirst({
           where: {
-            ...plantClause,
+            plant,
             status: 'APPROVED',
             month: { lte: dayOf(`${thisMonth}-01`) },
           },
