@@ -19,8 +19,13 @@ import {
 } from '../ist';
 
 const AUDIT_FREQUENCY_MONTHS: Readonly<Record<AuditFrequency, number>> = {
+  MONTHS_1: 1,
   MONTHS_3: 3,
+  MONTHS_6: 6,
   MONTHS_12: 12,
+  YEARS_2: 24,
+  YEARS_3: 36,
+  YEARS_4: 48,
   YEARS_5: 60,
 };
 
@@ -37,7 +42,7 @@ function addCalendarMonths(date: IsoDate, months: number): IsoDate {
 
 /**
  * New-audit end date from the start date and frequency.
- * The period ends the day before the same calendar day after 3 months, 12 months, or 5 years
+ * The period ends the day before the same calendar day after the frequency period
  * (18-12-2026 + 3 Months → 17-03-2027). A day that does not exist in the target month clamps
  * to that month's last day before the one-day step back.
  */
@@ -49,8 +54,13 @@ export function auditEndDate(startDate: IsoDate, frequency: AuditFrequency): Iso
 // ───────────────────────────────────────────── labels (spec wording)
 
 export const AUDIT_FREQUENCY_LABEL: Readonly<Record<AuditFrequency, string>> = {
+  MONTHS_1: '1 Month',
   MONTHS_3: '3 Months',
+  MONTHS_6: '6 Months',
   MONTHS_12: '12 Months',
+  YEARS_2: '2 Years',
+  YEARS_3: '3 Years',
+  YEARS_4: '4 Years',
   YEARS_5: '5 Years',
 };
 

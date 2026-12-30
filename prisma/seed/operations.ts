@@ -258,7 +258,16 @@ const OBS_TEMPLATES: readonly ObsTemplate[] = [
 const AUDITS: readonly [
   string,
   'ISA' | 'OISD' | 'MEIPL',
-  'MONTHS_3' | 'MONTHS_12' | 'YEARS_5',
+  (
+    | 'MONTHS_1'
+    | 'MONTHS_3'
+    | 'MONTHS_6'
+    | 'MONTHS_12'
+    | 'YEARS_2'
+    | 'YEARS_3'
+    | 'YEARS_4'
+    | 'YEARS_5'
+  ),
   IsoDate,
   IsoDate,
   number,

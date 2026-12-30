@@ -61,8 +61,17 @@ export type VolumeType = (typeof VOLUME_TYPES)[number];
 export const AUDIT_TYPES = ['ISA', 'OISD', 'MEIPL'] as const;
 export type AuditType = (typeof AUDIT_TYPES)[number];
 
-/** Spec: 3 Months / 12 Months / 5 Years. */
-export const AUDIT_FREQUENCIES = ['MONTHS_3', 'MONTHS_12', 'YEARS_5'] as const;
+/** Audit frequency options: 1 Month / 3 Months / 6 Months / 12 Months / 2–5 Years. */
+export const AUDIT_FREQUENCIES = [
+  'MONTHS_1',
+  'MONTHS_3',
+  'MONTHS_6',
+  'MONTHS_12',
+  'YEARS_2',
+  'YEARS_3',
+  'YEARS_4',
+  'YEARS_5',
+] as const;
 export type AuditFrequency = (typeof AUDIT_FREQUENCIES)[number];
 
 export const OBSERVATION_STATUSES = ['PENDING', 'COMPLIED'] as const;

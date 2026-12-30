@@ -105,8 +105,11 @@ describe('Cumulative Daily Summary (MMIS-R4)', () => {
 
 describe('audit end date from frequency', () => {
   it('ends the day before the same date after the frequency period', () => {
+    expect(auditEndDate('2026-12-18', 'MONTHS_1')).toBe('2027-01-17');
     expect(auditEndDate('2026-12-18', 'MONTHS_3')).toBe('2027-03-17');
+    expect(auditEndDate('2026-12-18', 'MONTHS_6')).toBe('2027-06-17');
     expect(auditEndDate('2026-12-18', 'MONTHS_12')).toBe('2027-12-17');
+    expect(auditEndDate('2026-12-18', 'YEARS_2')).toBe('2028-12-17');
     expect(auditEndDate('2026-12-18', 'YEARS_5')).toBe('2031-12-17');
   });
   it('clamps a start day that the target month does not have', () => {

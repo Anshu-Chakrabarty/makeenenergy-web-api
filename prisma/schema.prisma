@@ -169,8 +169,13 @@ enum AuditType {
 }
 
 enum AuditFrequency {
+  MONTHS_1
   MONTHS_3
+  MONTHS_6
   MONTHS_12
+  YEARS_2
+  YEARS_3
+  YEARS_4
   YEARS_5
 }
 
