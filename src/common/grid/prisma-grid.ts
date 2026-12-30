@@ -5,6 +5,7 @@ import {
   toScaled,
   type GridFieldMap,
   type GridFilter,
+  type GridOp,
   type GridSort,
 } from '../../shared';
 
@@ -57,9 +58,13 @@ function textCond(f: GridFilter, col: GridColumn): Where {
   }
 }
 
+const NUMBER_TEXT_OPS: readonly GridOp[] = ['contains', 'equals', 'startsWith'];
+
 function numberCond(f: GridFilter, col: GridColumn, scale: number): Where {
   if (f.op === 'blank') return nest(col.path, null);
   if (f.op === 'notBlank') return nest(col.path, { not: null });
+  // Text search on a number is applied in memory: Prisma cannot `contains` a Decimal/Int.
+  if (NUMBER_TEXT_OPS.includes(f.op)) return {};
   const v = numberValue(f.value ?? '0', scale);
   switch (f.op) {
     case 'eq':
@@ -128,7 +133,8 @@ export function gridWhere(
         out.push(textCond(f, col));
         break;
       case 'number':
-        out.push(numberCond(f, col, def.scale ?? 0));
+        // Text search cannot be expressed as a Decimal/Int Prisma condition.
+        if (!isNumberTextOp(f.op)) out.push(numberCond(f, col, def.scale ?? 0));
         break;
       case 'date':
         out.push(dateCond(f, col, def.instant === true));
@@ -145,10 +151,33 @@ export function gridWhere(
  * The same number test in memory, for a value the module derives (e.g. a sum of two columns).
  * Exact: both sides are scaled BigInts.
  */
+function scaledOrNull(value: string, scale: number): bigint | null {
+  try {
+    return toScaled(value, scale);
+  } catch {
+    return null;
+  }
+}
+
+/** True when the operator searches a number as text (`contains` / `equals` / `startsWith`). */
+export function isNumberTextOp(op: GridOp): boolean {
+  return NUMBER_TEXT_OPS.includes(op);
+}
+
 export function gridNumberMatches(value: string | null, f: GridFilter, scale: number): boolean {
   if (f.op === 'blank') return value === null;
   if (f.op === 'notBlank') return value !== null;
   if (value === null) return false;
+  if (isNumberTextOp(f.op)) {
+    const hay = value.toLowerCase();
+    const needle = (f.value ?? '').trim().toLowerCase();
+    if (f.op === 'contains') return hay.includes(needle);
+    if (f.op === 'startsWith') return hay.startsWith(needle);
+    const x = scaledOrNull(value, scale);
+    const a = scaledOrNull(f.value ?? '', scale);
+    if (x !== null && a !== null) return x === a;
+    return hay === needle;
+  }
   const x = toScaled(value, scale) ?? 0n;
   const a = toScaled(f.value ?? '0', scale) ?? 0n;
   switch (f.op) {

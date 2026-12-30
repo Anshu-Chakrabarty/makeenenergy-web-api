@@ -39,6 +39,9 @@ describe('gridFilterIssue', () => {
     ).toBeNull();
     expect(gridFilterIssue({ field: 'state', op: 'in', values: ['A'] }, FIELDS)).toBeNull();
     expect(gridFilterIssue({ field: 'qty', op: 'blank' }, FIELDS)).toBeNull();
+    expect(gridFilterIssue({ field: 'qty', op: 'contains', value: '12.5' }, FIELDS)).toBeNull();
+    expect(gridFilterIssue({ field: 'qty', op: 'contains', value: 'MT' }, FIELDS)).toBeNull();
+    expect(gridFilterIssue({ field: 'count', op: 'startsWith', value: '1' }, FIELDS)).toBeNull();
   });
 
   it('rejects unknown fields, wrong operators and bad values', () => {
