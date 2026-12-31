@@ -84,6 +84,20 @@ describe('gridWhere', () => {
       ),
     ).toEqual([{ status: { in: ['A', 'B'] } }]);
   });
+
+  it('leaves number text searches for the caller to apply in memory', () => {
+    expect(
+      gridWhere(
+        [
+          { field: 'qty', op: 'contains', value: '12.5' },
+          { field: 'count', op: 'startsWith', value: '1' },
+          { field: 'qty', op: 'equals', value: 'MT' },
+        ],
+        FIELDS,
+        COLUMNS,
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe('gridOrderBy', () => {
@@ -115,6 +129,18 @@ describe('in-memory number filter and sort', () => {
     expect(gridNumberMatches(null, { field: 'd', op: 'lt', value: '1' }, 3)).toBe(false);
     expect(gridNumberMatches(null, { field: 'd', op: 'blank' }, 3)).toBe(true);
     expect(gridNumberMatches('0.000', { field: 'd', op: 'ne', value: '0' }, 3)).toBe(false);
+  });
+
+  it('searches a number as text for contains, equals and starts with', () => {
+    expect(gridNumberMatches('12.500', { field: 'd', op: 'contains', value: '12.5' }, 3)).toBe(
+      true,
+    );
+    expect(gridNumberMatches('120.000', { field: 'd', op: 'startsWith', value: '12' }, 3)).toBe(
+      true,
+    );
+    expect(gridNumberMatches('12.500', { field: 'd', op: 'equals', value: '12.5' }, 3)).toBe(true);
+    expect(gridNumberMatches('12.500', { field: 'd', op: 'contains', value: 'MT' }, 3)).toBe(false);
+    expect(gridNumberMatches(null, { field: 'd', op: 'contains', value: '1' }, 3)).toBe(false);
   });
 
   it('sorts numerically with blanks last in both directions', () => {

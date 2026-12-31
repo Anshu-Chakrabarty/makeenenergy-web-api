@@ -183,6 +183,15 @@ function reviewFilterMatches(row: ReviewPackRow, filter: GridFilter): boolean {
   const def = REVIEW_GRID_FIELDS[filter.field as keyof typeof REVIEW_GRID_FIELDS];
   if (def?.kind === 'number') {
     if (value === '') return false;
+    const actual = value.toLocaleLowerCase();
+    const expected = target.toLocaleLowerCase();
+    if (filter.op === 'contains') return actual.includes(expected);
+    if (filter.op === 'startsWith') return actual.startsWith(expected);
+    if (filter.op === 'equals') {
+      const n = Number(value);
+      const a = Number(target);
+      return Number.isFinite(n) && Number.isFinite(a) ? n === a : actual === expected;
+    }
     const n = Number(value);
     const a = Number(target);
     const b = Number(filter.value2 ?? '0');

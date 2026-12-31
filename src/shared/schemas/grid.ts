@@ -17,7 +17,20 @@ export type GridFilterKind = (typeof GRID_FILTER_KINDS)[number];
 
 export const GRID_OPS = {
   text: ['contains', 'equals', 'startsWith', 'blank', 'notBlank'],
-  number: ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'blank', 'notBlank'],
+  number: [
+    'eq',
+    'ne',
+    'gt',
+    'gte',
+    'lt',
+    'lte',
+    'between',
+    'blank',
+    'notBlank',
+    'contains',
+    'equals',
+    'startsWith',
+  ],
   date: ['eq', 'before', 'after', 'between'],
   month: ['year', 'month', 'eq', 'before', 'after', 'between'],
   enum: ['in'],
@@ -214,8 +227,11 @@ export function gridFilterIssue(f: GridFilter, fields: GridFieldMap): string | n
   const v2 = f.value2?.trim() ?? '';
   if (needs2 && v2 === '') return GRID_MESSAGES.valueRequired(f.field);
   if (def.kind === 'number') {
-    const s = def.scale ?? 0;
-    if (!numberOk(v, s) || (needs2 && !numberOk(v2, s))) return GRID_MESSAGES.badNumber(f.field);
+    const textSearch = f.op === 'contains' || f.op === 'equals' || f.op === 'startsWith';
+    if (!textSearch) {
+      const s = def.scale ?? 0;
+      if (!numberOk(v, s) || (needs2 && !numberOk(v2, s))) return GRID_MESSAGES.badNumber(f.field);
+    }
   }
   if (def.kind === 'date' && (!isIsoDate(v) || (needs2 && !isIsoDate(v2)))) {
     return GRID_MESSAGES.badDate(f.field);

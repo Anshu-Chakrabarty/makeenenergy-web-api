@@ -19,6 +19,7 @@ import {
   gridOrderBy,
   gridTextMatches,
   gridWhere,
+  isNumberTextOp,
   type GridColumnMap,
 } from '../../common/grid/prisma-grid';
 import { Prisma } from '../../generated/prisma/client';
@@ -266,12 +267,17 @@ export class DailyMisService {
       ...(pendingStatuses ? { status: { in: pendingStatuses } } : {}),
       ...(and.length > 0 ? { AND: and } : {}),
     };
-    const derived = filters.filter((x) => x.field === 'bottlingDespatches');
+    const memory = filters.filter((x) => {
+      if (x.field === 'bottlingDespatches') return true;
+      if (!Object.hasOwn(DAILY_MIS_GRID_FIELDS, x.field)) return false;
+      const def = DAILY_MIS_GRID_FIELDS[x.field as keyof typeof DAILY_MIS_GRID_FIELDS];
+      return def.kind === 'number' && isNumberTextOp(x.op);
+    });
     const userNameFilters = filters.filter(
       (x) => x.field === 'enteredBy' || x.field === 'approvedBy',
     );
-    if (derived.length === 0 && userNameFilters.length === 0) return base;
-    const rows = await tx.dailyMis.findMany({ where: base, select: despatchSelect });
+    if (memory.length === 0 && userNameFilters.length === 0) return base;
+    const rows = await tx.dailyMis.findMany({ where: base, select: listSelect });
     const names =
       userNameFilters.length > 0
         ? await this.names(
@@ -282,7 +288,9 @@ export class DailyMisService {
     const ids = rows
       .filter(
         (r) =>
-          derived.every((d) => gridNumberMatches(despatchOf(r), d, 3)) &&
+          memory.every((d) =>
+            gridNumberMatches(this.numberCell(r, d.field), d, this.numberScale(d.field)),
+          ) &&
           userNameFilters.every((u) =>
             gridTextMatches(
               u.field === 'enteredBy'
@@ -296,6 +304,38 @@ export class DailyMisService {
       )
       .map((r) => r.id);
     return { ...base, id: { in: ids } };
+  }
+
+  private numberScale(field: string): number {
+    if (field === 'accuracyZero') return 2;
+    if (field === 'physicalStock' || field === 'bottlingDespatches' || field === 'stockGainLoss') {
+      return 3;
+    }
+    return 0;
+  }
+
+  /** Decimal / count columns as the decimal strings the grid filter compares. */
+  private numberCell(r: ListRecord, field: string): string | null {
+    switch (field) {
+      case 'physicalStock':
+        return fixed(r.physicalStock, 3);
+      case 'bottlingDespatches':
+        return despatchOf(r);
+      case 'cylFilled142':
+        return r.cylFilled142 === null ? null : String(r.cylFilled142);
+      case 'cylFilled19':
+        return r.cylFilled19 === null ? null : String(r.cylFilled19);
+      case 'cylFilledOther':
+        return r.cylFilledOther === null ? null : String(r.cylFilledOther);
+      case 'carouselsOperated':
+        return r.carouselsOperated === null ? null : String(r.carouselsOperated);
+      case 'stockGainLoss':
+        return fixed(r.stockGainLoss, 3);
+      case 'accuracyZero':
+        return fixed(r.accuracyZero, 2);
+      default:
+        return null;
+    }
   }
 
   /** Global search: plant name or code, or a status whose name contains the text. */
