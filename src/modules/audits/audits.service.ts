@@ -97,6 +97,8 @@ function textValueFor(row: AuditRow, field: string): string | null {
       return AUDIT_FREQUENCY_LABEL[row.frequency];
     case 'attachment':
       return row.attachment?.fileName ?? null;
+    case 'status':
+      return row.urgency ? OBSERVATION_URGENCY_LABEL[row.urgency] : '';
     default:
       return null;
   }
@@ -150,6 +152,7 @@ function sortValueFor(row: AuditRow, field: string): string | number | null {
       return row.endDate;
     case 'attachment':
       return row.attachment?.fileName ?? null;
+    case 'status':
     case 'urgency':
       return urgencyRank(row);
     default:

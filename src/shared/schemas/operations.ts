@@ -332,6 +332,7 @@ export const AUDIT_GRID_FIELDS = {
   startDate: { kind: 'date', label: 'Start date' },
   endDate: { kind: 'date', label: 'End date' },
   attachment: { kind: 'text', label: 'Attachment' },
+  status: { kind: 'text', label: 'Status', sortable: false },
   urgency: { kind: 'enum', options: OBSERVATION_URGENCIES, label: 'Observations' },
 } as const satisfies GridFieldMap;
 export type AuditGridField = keyof typeof AUDIT_GRID_FIELDS;
@@ -397,7 +398,7 @@ export const LICENCE_GRID_FIELDS = {
   startDate: { kind: 'date', label: 'Start date' },
   endDate: { kind: 'date', label: 'End date' },
   frequency: { kind: 'text', label: 'Frequency' },
-  status: { kind: 'enum', options: LICENCE_STATUSES, label: 'Status' },
+  status: { kind: 'enum', options: LICENCE_STATUSES, label: 'Status', sortable: false },
 } as const satisfies GridFieldMap;
 export type LicenceGridField = keyof typeof LICENCE_GRID_FIELDS;
 
