@@ -76,6 +76,17 @@ const conflict = (message: string): AppError =>
 const iso = (d: Date): string => d.toISOString().slice(0, 10);
 const dateOf = (v: string): Date => new Date(`${v}T00:00:00.000Z`);
 
+/** Daily Exceptions list window. A missing Start Date keeps the 3-month start; a missing End Date keeps today. */
+export function dailyExceptionListRange(
+  f: { from?: string; to?: string },
+  window: { from: string; to: string } = lastExactThreeMonthsRange(),
+): { from: string; to: string } {
+  if (f.from === undefined && f.to === undefined) return window;
+  const to = f.to ?? (f.from && f.from > window.to ? f.from : window.to);
+  const from = f.from ?? window.from;
+  return { from, to };
+}
+
 interface RawRow {
   plant_id: string;
   plant_name: string;
@@ -178,14 +189,11 @@ export class DailyExceptionsService {
 
   /**
    * Chosen dates, or the last-3-months window when none are set. Unsolved-only lists may omit
-   * dates (caption still shows the 3-month window).
+   * dates (caption still shows the 3-month window). An End Date with no Start Date keeps the
+   * window start, so the list is every row up to that day.
    */
   range(f: DailyExceptionFilter): { from: string; to: string } {
-    const window = lastExactThreeMonthsRange();
-    if (f.from === undefined && f.to === undefined) return window;
-    const to = f.to ?? (f.from && f.from > window.to ? f.from : window.to);
-    const from = f.from ?? (to < window.to ? to : window.from);
-    return { from, to };
+    return dailyExceptionListRange(f);
   }
 
   /** Saved unsolved rows (no calendar fill) — used when listing PENDING / PARTIAL across all time. */

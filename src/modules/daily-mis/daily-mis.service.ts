@@ -83,6 +83,16 @@ const waiting = (from: Date, to: Date): number => Math.round(hoursBetween(from, 
 const iso = (d: Date): string => d.toISOString().slice(0, 10);
 const dateOf = (v: string): Date => new Date(`${v}T00:00:00.000Z`);
 
+/** Daily MIS list window. A missing Start Date keeps the 3-month start; a missing End Date keeps today. */
+export function dailyMisListRange(
+  f: { from?: string; to?: string },
+  window: { from: string; to: string } = lastExactThreeMonthsRange(),
+): { from: string; to: string } {
+  const to = f.to ?? (f.from && f.from > window.to ? f.from : window.to);
+  const from = f.from ?? window.from;
+  return { from, to };
+}
+
 const listSelect = {
   id: true,
   reportDate: true,
@@ -222,12 +232,10 @@ export class DailyMisService {
   /**
    * Bounds for the Not-started count and the period caption. Chosen dates win;
    * when the screen opens with no date, the last 3 months (never an epoch / 1970 window).
+   * An End Date with no Start Date keeps the window start, so the list is every row up to that day.
    */
   range(f: DailyMisFilter): { from: string; to: string } {
-    const window = lastExactThreeMonthsRange();
-    const to = f.to ?? (f.from && f.from > window.to ? f.from : window.to);
-    const from = f.from ?? (f.to ? to : window.from);
-    return { from, to };
+    return dailyMisListRange(f);
   }
 
   /**
