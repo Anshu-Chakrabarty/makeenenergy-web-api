@@ -12,7 +12,7 @@ import { isIsoDate } from '../ist';
  * a wrong operator or a float can never reach the database.
  */
 
-export const GRID_FILTER_KINDS = ['text', 'number', 'date', 'enum'] as const;
+export const GRID_FILTER_KINDS = ['text', 'number', 'date', 'month', 'enum'] as const;
 export type GridFilterKind = (typeof GRID_FILTER_KINDS)[number];
 
 export const GRID_OPS = {
@@ -32,12 +32,14 @@ export const GRID_OPS = {
     'startsWith',
   ],
   date: ['eq', 'before', 'after', 'between'],
+  month: ['year', 'month', 'eq', 'before', 'after', 'between'],
   enum: ['in'],
 } as const satisfies Record<GridFilterKind, readonly string[]>;
 export type GridTextOp = (typeof GRID_OPS.text)[number];
 export type GridNumberOp = (typeof GRID_OPS.number)[number];
 export type GridDateOp = (typeof GRID_OPS.date)[number];
-export type GridOp = GridTextOp | GridNumberOp | GridDateOp | 'in';
+export type GridMonthOp = (typeof GRID_OPS.month)[number];
+export type GridOp = GridTextOp | GridNumberOp | GridDateOp | GridMonthOp | 'in';
 
 /** Operators that need no value. */
 export const GRID_NO_VALUE_OPS: readonly GridOp[] = ['blank', 'notBlank'];
@@ -58,6 +60,8 @@ export const GRID_OP_LABELS: Readonly<Record<GridOp, string>> = {
   between: 'Between',
   before: 'Before',
   after: 'After',
+  year: 'Year',
+  month: 'Month',
   in: 'Is any of',
 };
 
@@ -129,12 +133,78 @@ function numberOk(v: string, scale: number): boolean {
   }
 }
 
+const MONTH_NAME_MAP: Readonly<Record<string, string>> = {
+  jan: '01',
+  january: '01',
+  feb: '02',
+  february: '02',
+  mar: '03',
+  march: '03',
+  apr: '04',
+  april: '04',
+  may: '05',
+  jun: '06',
+  june: '06',
+  jul: '07',
+  july: '07',
+  aug: '08',
+  august: '08',
+  sep: '09',
+  sept: '09',
+  september: '09',
+  oct: '10',
+  october: '10',
+  nov: '11',
+  november: '11',
+  dec: '12',
+  december: '12',
+};
+
+/** Parse `"10"`, `"Oct"`, or `"October"` into `"10"` (or `null`). */
+export function parseMonthPart(raw: string): string | null {
+  const s = raw.trim().toLowerCase();
+  if (!s) return null;
+  if (Object.hasOwn(MONTH_NAME_MAP, s)) return MONTH_NAME_MAP[s] ?? null;
+  if (/^\d{1,2}$/.test(s)) {
+    const n = Number(s);
+    if (n >= 1 && n <= 12) return String(n).padStart(2, '0');
+  }
+  return null;
+}
+
+/** Parse `"2026-10"`, `"10-2026"`, `"01-10-2026"`, `"October 2026"`, or `"Oct 2026"` into `"2026-10"`. */
+export function parseFlexibleMonth(raw: string): string | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const iso = /^(\d{4})-(\d{2})(?:-\d{2})?$/.exec(s);
+  if (iso && iso[1] && iso[2]) {
+    const m = Number(iso[2]);
+    return m >= 1 && m <= 12 ? `${iso[1]}-${iso[2]}` : null;
+  }
+  const dmy = /^(\d{1,2})[-/](\d{4})$/.exec(s) ?? /^\d{2}[-/](\d{1,2})[-/](\d{4})$/.exec(s);
+  if (dmy && dmy[1] && dmy[2]) {
+    const m = Number(dmy[1]);
+    return m >= 1 && m <= 12 ? `${dmy[2]}-${String(m).padStart(2, '0')}` : null;
+  }
+  const named = /^([a-zA-Z]+)[ -](\d{4})$/.exec(s);
+  if (named && named[1] && named[2]) {
+    const mm = parseMonthPart(named[1]);
+    return mm ? `${named[2]}-${mm}` : null;
+  }
+  return null;
+}
+
 function compare(a: string, b: string, def: GridFieldDef): number {
   if (def.kind === 'number') {
     const s = def.scale ?? 0;
     const x = toScaled(a, s) ?? 0n;
     const y = toScaled(b, s) ?? 0n;
     return x < y ? -1 : x > y ? 1 : 0;
+  }
+  if (def.kind === 'month') {
+    const ma = parseFlexibleMonth(a) ?? a;
+    const mb = parseFlexibleMonth(b) ?? b;
+    return ma < mb ? -1 : ma > mb ? 1 : 0;
   }
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -165,6 +235,17 @@ export function gridFilterIssue(f: GridFilter, fields: GridFieldMap): string | n
   }
   if (def.kind === 'date' && (!isIsoDate(v) || (needs2 && !isIsoDate(v2)))) {
     return GRID_MESSAGES.badDate(f.field);
+  }
+  if (def.kind === 'month') {
+    if (f.op === 'year') {
+      return /^\d{4}$/.test(v) ? null : GRID_MESSAGES.badDate(f.field);
+    }
+    if (f.op === 'month') {
+      return parseMonthPart(v) !== null ? null : GRID_MESSAGES.badDate(f.field);
+    }
+    if (!parseFlexibleMonth(v) || (needs2 && !parseFlexibleMonth(v2))) {
+      return GRID_MESSAGES.badDate(f.field);
+    }
   }
   if (needs2 && compare(v, v2, def) > 0) return GRID_MESSAGES.betweenOrder(f.field);
   return null;

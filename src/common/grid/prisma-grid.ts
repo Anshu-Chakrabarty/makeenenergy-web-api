@@ -200,6 +200,36 @@ export function gridNumberMatches(value: string | null, f: GridFilter, scale: nu
   }
 }
 
+/** In-memory text filter matching for derived/resolved text columns (case-insensitive). */
+export function gridTextMatches(value: string | null, f: GridFilter): boolean {
+  if (f.op === 'blank') return value === null || value.trim() === '';
+  if (f.op === 'notBlank') return value !== null && value.trim() !== '';
+  if (value === null || value === '') return false;
+  const target = value.toLowerCase();
+  const needle = (f.value ?? '').toLowerCase();
+  switch (f.op) {
+    case 'contains':
+      return target.includes(needle);
+    case 'equals':
+      return target === needle;
+    case 'startsWith':
+      return target.startsWith(needle);
+    default:
+      return false;
+  }
+}
+
+/** Compare two nullable text values for a sort; blanks always last. */
+export function compareNullableText(
+  a: string | null,
+  b: string | null,
+  dir: 'asc' | 'desc',
+): number {
+  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+  const c = a.localeCompare(b, undefined, { sensitivity: 'base' });
+  return dir === 'asc' ? c : -c;
+}
+
 /** Compare two nullable decimal strings for a sort; blanks always last. */
 export function compareNullableDecimal(
   a: string | null,

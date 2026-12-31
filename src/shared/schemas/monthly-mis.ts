@@ -124,7 +124,7 @@ export type MonthlyMisSaveInput = z.infer<typeof monthlyMisSaveSchema>;
 /** Columns the Monthly MIS grid can filter and sort. */
 export const MONTHLY_MIS_GRID_FIELDS = {
   plant: { kind: 'text', label: 'Plant' },
-  month: { kind: 'text', label: 'Month & year' },
+  month: { kind: 'month', label: 'Month & year' },
   totalProduction: { kind: 'number', scale: 3, label: 'Total Production' },
   cylinderDespatches: { kind: 'number', scale: 3, label: 'Cylinder Dispatch' },
   electricityUnits: { kind: 'number', scale: 2, label: 'Electricity' },

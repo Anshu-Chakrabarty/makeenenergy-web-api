@@ -14,8 +14,10 @@ import {
 import type { RequestContext } from '../../common/security/request-context';
 import {
   compareNullableDecimal,
+  compareNullableText,
   gridNumberMatches,
   gridOrderBy,
+  gridTextMatches,
   gridWhere,
   isNumberTextOp,
   type GridColumnMap,
@@ -128,6 +130,8 @@ const despatchSelect = {
   id: true,
   normalCylinderDespatch: true,
   otCylinderDespatch: true,
+  enteredById: true,
+  approvedById: true,
 } as const satisfies Prisma.DailyMisSelect;
 
 /** Table order when no column is sorted; also the tie-breaker of every sort (stable paging). */
@@ -160,6 +164,7 @@ const GRID_COLUMNS: GridColumnMap = {
   stockGainLoss: { path: ['stockGainLoss'], nullable: true },
   accuracyZero: { path: ['accuracyZero'], nullable: true },
   status: { path: ['status'] },
+  returnReason: { path: ['returnReason'], nullable: true },
   updatedAt: { path: ['updatedAt'] },
 };
 
@@ -268,13 +273,34 @@ export class DailyMisService {
       const def = DAILY_MIS_GRID_FIELDS[x.field as keyof typeof DAILY_MIS_GRID_FIELDS];
       return def.kind === 'number' && isNumberTextOp(x.op);
     });
-    if (memory.length === 0) return base;
+    const userNameFilters = filters.filter(
+      (x) => x.field === 'enteredBy' || x.field === 'approvedBy',
+    );
+    if (memory.length === 0 && userNameFilters.length === 0) return base;
     const rows = await tx.dailyMis.findMany({ where: base, select: listSelect });
+    const names =
+      userNameFilters.length > 0
+        ? await this.names(
+            tx,
+            rows.flatMap((r) => [r.enteredById, r.approvedById]),
+          )
+        : new Map<string, string>();
     const ids = rows
-      .filter((r) =>
-        memory.every((d) =>
-          gridNumberMatches(this.numberCell(r, d.field), d, this.numberScale(d.field)),
-        ),
+      .filter(
+        (r) =>
+          memory.every((d) =>
+            gridNumberMatches(this.numberCell(r, d.field), d, this.numberScale(d.field)),
+          ) &&
+          userNameFilters.every((u) =>
+            gridTextMatches(
+              u.field === 'enteredBy'
+                ? (names.get(r.enteredById) ?? null)
+                : r.approvedById
+                  ? (names.get(r.approvedById) ?? null)
+                  : null,
+              u,
+            ),
+          ),
       )
       .map((r) => r.id);
     return { ...base, id: { in: ids } };
@@ -371,12 +397,32 @@ export class DailyMisService {
         ...(take === undefined ? {} : { take }),
       });
     }
-    // Derived sort (bottling despatches). Array.sort is stable, so ties keep the default order.
+    // Derived sort (bottling despatches or resolved user names). Array.sort is stable, so ties keep the default order.
     const all = await tx.dailyMis.findMany({
       where,
       select: despatchSelect,
       orderBy: [...DEFAULT_ORDER],
     });
+    if (sort.field === 'enteredBy' || sort.field === 'approvedBy') {
+      const names = await this.names(
+        tx,
+        all.map((r) => (sort.field === 'enteredBy' ? r.enteredById : r.approvedById)),
+      );
+      const ids = all
+        .map((r) => ({
+          id: r.id,
+          v:
+            sort.field === 'enteredBy'
+              ? (names.get(r.enteredById) ?? null)
+              : r.approvedById
+                ? (names.get(r.approvedById) ?? null)
+                : null,
+        }))
+        .sort((a, b) => compareNullableText(a.v, b.v, sort.dir))
+        .slice(skip, take === undefined ? undefined : skip + take)
+        .map((r) => r.id);
+      return this.fetchOrderedByIds(tx, ids);
+    }
     const ids = all
       .map((r) => ({ id: r.id, v: despatchOf(r) }))
       .sort((a, b) => compareNullableDecimal(a.v, b.v, 3, sort.dir))
