@@ -80,7 +80,7 @@ describe('dailyMisValuesSchema', () => {
     expect(issues(r)).toEqual({
       openingStock: FIELD_MESSAGES.negative,
       bulkReceipts: FIELD_MESSAGES.decimals(3),
-      accuracyZero: FIELD_MESSAGES.percent,
+      accuracyZero: FIELD_MESSAGES.percentTooHigh,
       otHours: FIELD_MESSAGES.atMost(24),
       lossCarousel: FIELD_MESSAGES.whole,
       sqcTime: FIELD_MESSAGES.time,
@@ -195,7 +195,10 @@ describe('other Daily MIS schemas', () => {
       accuracyBeyond100: '0.30',
     };
     expect(accuracySumWarning(ok)).toBeNull();
-    expect(accuracySumWarning({ ...ok, accuracyBeyond100: '1.00' })).toMatch(/100.70/);
+    expect(accuracySumWarning({ ...ok, accuracyBeyond100: '1.00' })).toBe(
+      'Filling accuracy must total 100% (now 100.7%).',
+    );
+    expect(accuracySumWarning({ ...ok, accuracyBeyond100: '0.31' })).toBeNull();
     expect(accuracySumWarning({ accuracyZero: '50' })).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 // Edit both copies together; CI (contract.yml) fails if they differ. See DECISIONS D-49.
 
 import { z } from 'zod';
-import { sumDecimals } from '../decimal';
+import { sumDecimals, toScaled } from '../decimal';
 import { REPORT_LIST_STATUSES, REPORT_STATUSES } from '../enums';
 import { DAILY_MIS_FIELDS, type DailyMisFieldKey } from '../fields/daily-mis';
 import type { FieldDef } from '../fields/types';
@@ -243,6 +243,10 @@ export function deriveDailyMis(
   });
 }
 
+function shownAccuracyTotal(total: string): string {
+  return total.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+}
+
 /** Filling accuracy F39–F42: soft check only — the spec does not force 100 (D-14). */
 export function accuracySumWarning(values: Partial<DailyMisValues>): string | null {
   const parts = ['accuracyZero', 'accuracy50', 'accuracy100', 'accuracyBeyond100'] as const;
@@ -252,7 +256,11 @@ export function accuracySumWarning(values: Partial<DailyMisValues>): string | nu
   if (present.length < 4) return null;
   try {
     const total = sumDecimals(present, 2);
-    return total === '100.00' ? null : `Filling accuracy 39–42 adds up to ${total} %, not 100 %.`;
+    const scaled = toScaled(total, 2);
+    if (scaled === null) return null;
+    const diff = scaled > 10_000n ? scaled - 10_000n : 10_000n - scaled;
+    if (diff <= 1n) return null;
+    return `Filling accuracy must total 100% (now ${shownAccuracyTotal(total)}%).`;
   } catch {
     return null;
   }

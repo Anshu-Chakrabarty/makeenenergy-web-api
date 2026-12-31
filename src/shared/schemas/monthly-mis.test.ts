@@ -70,7 +70,7 @@ describe('monthlyMisValuesSchema', () => {
     });
     const m = issues(r);
     expect(m['powerFactor']).toBe(FIELD_MESSAGES.atMost(1));
-    expect(m['capsUsedPct']).toBe(FIELD_MESSAGES.percent);
+    expect(m['capsUsedPct']).toBe(FIELD_MESSAGES.percentTooHigh);
     expect(m['warehouseCycleCountDate']).toBe(FIELD_MESSAGES.dateFuture);
   });
 

@@ -19,6 +19,7 @@ const FIELDS: GridFieldMap = {
   qty: { kind: 'number', scale: 3 },
   count: { kind: 'number', scale: 0 },
   day: { kind: 'date' },
+  month: { kind: 'month' },
   state: { kind: 'enum', options: ['A', 'B'] },
   note: { kind: 'text', sortable: false },
 };
@@ -87,6 +88,21 @@ describe('gridFilterIssue', () => {
     expect(gridFilterIssue({ field: 'qty', op: 'between', value: '1' }, FIELDS)).toBe(
       GRID_MESSAGES.valueRequired('qty'),
     );
+  });
+
+  it('compares month Between as year-month values across years', () => {
+    expect(
+      gridFilterIssue(
+        { field: 'month', op: 'between', value: '2026-11', value2: '2027-02' },
+        FIELDS,
+      ),
+    ).toBeNull();
+    expect(
+      gridFilterIssue(
+        { field: 'month', op: 'between', value: '2027-02', value2: '2026-11' },
+        FIELDS,
+      ),
+    ).toBe(GRID_MESSAGES.betweenOrder('month'));
   });
 });
 

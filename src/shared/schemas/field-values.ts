@@ -15,6 +15,7 @@ export const FIELD_MESSAGES = {
   atMost: (n: number): string => `Enter at most ${n}.`,
   decimals: (n: number): string => `Use at most ${n} decimal${n === 1 ? '' : 's'}.`,
   percent: 'Enter a percentage from 0 to 100.',
+  percentTooHigh: 'Percentage cannot be greater than 100.',
   time: 'Use hh:mm (24-hour clock).',
   tooLong: (n: number): string => `Use at most ${n} characters.`,
   option: 'Choose one of the options.',
@@ -71,7 +72,7 @@ export function decimalValue(kind: FieldKind, decimals: number, maxValue?: numbe
           code: 'custom',
           message:
             kind === 'percent'
-              ? FIELD_MESSAGES.percent
+              ? FIELD_MESSAGES.percentTooHigh
               : maxValue !== undefined
                 ? FIELD_MESSAGES.atMost(maxValue)
                 : FIELD_MESSAGES.tooLarge,
