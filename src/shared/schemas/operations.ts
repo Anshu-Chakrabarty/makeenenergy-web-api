@@ -37,37 +37,53 @@ export const OPERATIONS_MESSAGES = {
   userHasNoRole: 'This person has no role yet. Give them one in People first.',
   deleteReasonRequired: 'Type the reason for deleting the plant.',
   plantNotFound: 'Plant not found.',
-  fyInvalid: 'Choose a financial year (e.g. 2026-27).',
+  fyInvalid: 'Please select financial year (e.g. 2026-27).',
   fyDuplicate: 'Each year can appear only once in this list.',
   headingRequired: 'Enter a heading.',
   auditNotFound: 'Audit not found.',
-  auditPlantRequired: 'Select a plant.',
-  auditTypeRequired: 'Select an audit type.',
-  auditFrequencyRequired: 'Select an audit frequency.',
-  recommendationsRequired: 'Enter the total number of recommendations.',
-  recommendationsWhole: 'Enter a whole number of recommendations.',
-  recommendationsNonnegative: 'The total number of recommendations cannot be negative.',
-  recommendationsTooLarge: 'Enter 100,000 or fewer recommendations.',
-  startRequired: 'Enter the start date (dd-mm-yyyy).',
-  startInvalid: 'Enter a valid start date (dd-mm-yyyy).',
-  endRequired: 'Enter the end date (dd-mm-yyyy).',
-  endInvalid: 'Enter a valid end date (dd-mm-yyyy).',
-  endBeforeStart: 'The end date cannot be before the start date.',
-  dateOutsideWindow: 'Choose a date within the last 3 months, up to today.',
-  revisedBeforeTarget: 'The revised target date cannot be before the target date.',
+  auditPlantRequired: 'Please select plant.',
+  auditTypeRequired: 'Please select audit type.',
+  auditFrequencyRequired: 'Please select audit frequency.',
+  recommendationsRequired: 'Please enter total recommendations.',
+  recommendationsWhole: 'Please enter a whole number for total recommendations.',
+  recommendationsNonnegative: 'Total recommendations cannot be negative.',
+  recommendationsTooLarge: 'Please enter 100,000 or fewer for total recommendations.',
+  startRequired: 'Please enter start date (dd-mm-yyyy).',
+  startInvalid: 'Please enter a valid start date (dd-mm-yyyy).',
+  endRequired: 'Please enter end date (dd-mm-yyyy).',
+  endInvalid: 'Please enter a valid end date (dd-mm-yyyy).',
+  endBeforeStart: 'Please enter an end date on or after the start date.',
+  dateOutsideWindow:
+    'Please enter a start date within the last 3 months, up to today (dd-mm-yyyy).',
+  revisedBeforeTarget:
+    'Please enter a revised target date on or after the target date (dd-mm-yyyy).',
+  observationStatusRequired: 'Please select status.',
+  targetDateInvalid: 'Please enter a valid target date (dd-mm-yyyy).',
+  revisedTargetDateInvalid: 'Please enter a valid revised target date (dd-mm-yyyy).',
   observationNotFound: 'This observation no longer exists. Reload the audit.',
   licenceNotFound: 'License not found.',
   licenceTypeWrongTab: 'Choose a license type of this tab.',
-  itemRequired: 'Choose the title / item.',
+  licenceTypeRequired: 'Please select license type.',
+  itemRequired: 'Please select title.',
   itemWrongType: 'This title / item does not belong to the chosen license type.',
-  remindRequired: 'Enter the number of days (0 or more).',
-  remindUsersRequired: 'Select at least one person to remind.',
+  renewalFrequencyRequired: 'Please select renewal frequency.',
+  remindBeforeRequired: 'Please select remind before.',
+  remindUsersRequired: 'Please select at least one user to remind.',
   dueRemindRequired: 'Enter the Due remind-before days (0–3650).',
   expiredVisibleRequired: 'Enter how many days Expired rows stay visible (0–3650).',
   stale: 'Someone else saved this record. Reload it and try again.',
   fileType: 'Upload a PDF, JPG, PNG or XLSX file of at most 10 MB.',
   imageType: 'Upload a JPG or PNG image of at most 10 MB.',
 } as const;
+
+/** Date-picker rejections on the License and Audit forms (paths match form error keys). */
+export function operationsDateInvalidMessage(path: string): string {
+  if (path === 'endDate') return OPERATIONS_MESSAGES.endInvalid;
+  if (path === 'startDate') return OPERATIONS_MESSAGES.startInvalid;
+  if (path.endsWith('revisedTargetDate')) return OPERATIONS_MESSAGES.revisedTargetDateInvalid;
+  if (path.endsWith('targetDate')) return OPERATIONS_MESSAGES.targetDateInvalid;
+  return OPERATIONS_MESSAGES.startInvalid;
+}
 
 const required = (message: string) => z.string({ error: message }).trim().min(1, message);
 const isoDate = (message: string, invalidMessage: string = FIELD_MESSAGES.dateInvalid) =>
@@ -76,7 +92,7 @@ const isoDate = (message: string, invalidMessage: string = FIELD_MESSAGES.dateIn
     .trim()
     .min(1, message)
     .refine((v) => isIsoDate(v), invalidMessage);
-const optionalDate = () =>
+const optionalDate = (invalidMessage: string = FIELD_MESSAGES.dateInvalid) =>
   z
     .string()
     .nullable()
@@ -84,7 +100,7 @@ const optionalDate = () =>
     .transform((v, ctx): string | null => {
       if (v === null || v === undefined || v.trim() === '') return null;
       if (!isIsoDate(v.trim())) {
-        ctx.addIssue({ code: 'custom', message: FIELD_MESSAGES.dateInvalid });
+        ctx.addIssue({ code: 'custom', message: invalidMessage });
         return z.NEVER;
       }
       return v.trim();
@@ -252,9 +268,9 @@ const observationSchema = z.object({
   observation: textValue(2000),
   recommendation: textValue(2000),
   actionPlan: textValue(2000),
-  targetDate: optionalDate(),
-  revisedTargetDate: optionalDate(),
-  status: z.enum(OBSERVATION_STATUSES, { error: FIELD_MESSAGES.option }),
+  targetDate: optionalDate(OPERATIONS_MESSAGES.targetDateInvalid),
+  revisedTargetDate: optionalDate(OPERATIONS_MESSAGES.revisedTargetDateInvalid),
+  status: z.enum(OBSERVATION_STATUSES, { error: OPERATIONS_MESSAGES.observationStatusRequired }),
 });
 export type ObservationInput = z.infer<typeof observationSchema>;
 
@@ -358,17 +374,17 @@ export const licenceSaveSchema = z
   .object({
     version: z.number().int().min(1).optional(),
     plantId: z.uuid({ error: OPERATIONS_MESSAGES.auditPlantRequired }),
-    licenceType: z.enum(LICENCE_TYPES, { error: FIELD_MESSAGES.option }),
+    licenceType: z.enum(LICENCE_TYPES, { error: OPERATIONS_MESSAGES.licenceTypeRequired }),
     itemId: z.uuid({ error: OPERATIONS_MESSAGES.itemRequired }),
     docRef: textValue(80),
     notes: textValue(1000),
-    startDate: optionalDate(),
-    endDate: optionalDate(),
-    frequency: z.enum(RENEWAL_FREQUENCIES, { error: FIELD_MESSAGES.option }),
+    startDate: optionalDate(OPERATIONS_MESSAGES.startInvalid),
+    endDate: optionalDate(OPERATIONS_MESSAGES.endInvalid),
+    frequency: z.enum(RENEWAL_FREQUENCIES, { error: OPERATIONS_MESSAGES.renewalFrequencyRequired }),
     remindBeforeDays: z.coerce
-      .number({ error: OPERATIONS_MESSAGES.remindRequired })
-      .int(OPERATIONS_MESSAGES.remindRequired)
-      .min(0, OPERATIONS_MESSAGES.remindRequired)
+      .number({ error: OPERATIONS_MESSAGES.remindBeforeRequired })
+      .int(OPERATIONS_MESSAGES.remindBeforeRequired)
+      .min(0, OPERATIONS_MESSAGES.remindBeforeRequired)
       .max(3650, FIELD_MESSAGES.atMost(3650)),
     remindUserIds: z
       .array(z.uuid())
