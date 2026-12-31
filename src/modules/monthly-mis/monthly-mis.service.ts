@@ -26,6 +26,8 @@ import {
   waitingDays,
   istToday,
   lastDayOfMonth,
+  parseFlexibleMonth,
+  parseMonthPart,
   sumDecimals,
   type ApprovalQueueItem,
   type CumulativeDailySummary,
@@ -566,6 +568,19 @@ export class MonthlyMisService {
       if (f.op === 'between') return day >= a && day <= b;
       return true;
     }
+    if (def.kind === 'month') {
+      const ym = row.month;
+      const raw = f.value ?? '';
+      if (f.op === 'year') return ym.slice(0, 4) === raw.trim();
+      if (f.op === 'month') return ym.slice(5, 7) === (parseMonthPart(raw) ?? '');
+      const a = parseFlexibleMonth(raw) ?? '';
+      const b = parseFlexibleMonth(f.value2 ?? '') ?? '';
+      if (f.op === 'eq') return ym === a;
+      if (f.op === 'before') return ym < a;
+      if (f.op === 'after') return ym > a;
+      if (f.op === 'between') return ym >= a && ym <= b;
+      return true;
+    }
     const text = this.textCell(row, f.field as MonthlyMisGridField).toLowerCase();
     const value = (f.value ?? '').toLowerCase();
     if (f.op === 'blank') return text.trim() === '';
@@ -592,8 +607,18 @@ export class MonthlyMisService {
           sort.dir,
         );
       }
-      const left = def.kind === 'date' ? this.istDay(a.updatedAt) : this.textCell(a, field);
-      const right = def.kind === 'date' ? this.istDay(b.updatedAt) : this.textCell(b, field);
+      const left =
+        def.kind === 'date'
+          ? this.istDay(a.updatedAt)
+          : def.kind === 'month'
+            ? a.month
+            : this.textCell(a, field);
+      const right =
+        def.kind === 'date'
+          ? this.istDay(b.updatedAt)
+          : def.kind === 'month'
+            ? b.month
+            : this.textCell(b, field);
       return left.localeCompare(right) * dir;
     });
   }
