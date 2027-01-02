@@ -331,7 +331,10 @@ export const MONTHLY_MIS_INPUT_FIELDS = [
     formula: 'Σ 44–46',
   }),
   field(48, 'unitsPerMt', 'Units consumed / MT production', S.training, 'units'),
-  field(49, 'powerFactor', 'Power factor', S.training, 'ratio', { maxValue: 1 }),
+  field(49, 'powerFactor', 'Power factor', S.training, 'ratio', {
+    maxValue: 1,
+    placeholder: 'e.g. 0.95',
+  }),
   field(50, 'contractDemandKva', 'Electricity contract demand', S.training, 'units', {
     unit: 'kVA',
   }),

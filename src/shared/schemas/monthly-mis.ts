@@ -25,6 +25,7 @@ export const MONTHLY_MIS_MESSAGES = {
   monthFuture: 'The month cannot be in the future (India time).',
   penaltyReasonRequired: 'Enter the reason and amount when penalties were incurred.',
   solarCapacityRequired: 'Enter the solar capacity when a solar plant is available.',
+  powerFactorRequired: 'Enter the power factor.',
   alreadyExists: 'A Monthly MIS for this plant and month already exists. Open it instead.',
   locked: 'This Monthly MIS is Approved and locked. Only a reopen with a reason can change it.',
   stale: 'Someone else saved this Monthly MIS. Reload it and try again.',
@@ -116,6 +117,13 @@ export const monthlyMisSaveSchema = z
         code: 'custom',
         path: ['values', 'solarCapacity'],
         message: MONTHLY_MIS_MESSAGES.solarCapacityRequired,
+      });
+    }
+    if (blank(v.values.powerFactor)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['values', 'powerFactor'],
+        message: MONTHLY_MIS_MESSAGES.powerFactorRequired,
       });
     }
   });

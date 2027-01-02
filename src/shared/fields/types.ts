@@ -41,20 +41,20 @@ export const KIND_DECIMALS: Readonly<Record<FieldKind, number>> = {
   shown: 0,
 };
 
-/** Spec placeholders: MT “0.000”, counts/minutes “0”, % “0.00”, text “Enter …”, dates, time. */
+/** Spec placeholders. Numeric fields stay blank until filled; dates and time keep their hints. */
 export const KIND_PLACEHOLDER: Readonly<Record<FieldKind, string>> = {
   plant: 'Select plant',
   date: 'dd-mm-yyyy',
   month: 'Month yyyy',
-  mt: '0.000',
-  count: '0',
-  minutes: '0',
-  percent: '0.00',
-  hours: '0.00',
-  rupees: '0.00',
-  litres: '0.00',
-  units: '0.00',
-  ratio: '0.000',
+  mt: '',
+  count: '',
+  minutes: '',
+  percent: '',
+  hours: '',
+  rupees: '',
+  litres: '',
+  units: '',
+  ratio: '',
   text: 'Enter …',
   time: 'hh:mm',
   yesno: '',

@@ -238,6 +238,7 @@ export const customNoticeSchema = z
     canReply: z.boolean().default(false),
     channels: customNoticeChannelsSchema.optional(),
     scheduledAt: z.iso.datetime({ offset: true }).nullable().optional(),
+    attachmentId: z.uuid().nullable().optional(),
   })
   .superRefine((v, ctx) => {
     if (!v.roleId && !v.plantId && v.userIds.length === 0)

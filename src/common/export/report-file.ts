@@ -376,6 +376,11 @@ export function buildPdf<T>(spec: ReportSpec<T>): Promise<Buffer> {
 export interface RecordSection {
   title: string;
   items: readonly { no?: number; label: string; value: string }[];
+  /** Form-style grid (cylinder sizes as columns). Values stay the same as the field list. */
+  table?: {
+    headers: readonly string[];
+    rows: readonly (readonly string[])[];
+  };
 }
 
 /** One record (e.g. a Daily MIS form) as a two-column field list. */
@@ -391,41 +396,64 @@ export function buildRecordPdf(spec: {
   const usable = doc.page.width - 72;
   const colW = usable / 2;
   const bottom = doc.page.height - 48;
-  pdfHeader(doc, spec.reportName, spec.reportId, spec.subtitle);
+  const header = (): void => {
+    pdfHeader(doc, spec.reportName, spec.reportId, spec.subtitle);
+  };
+  header();
+  const ensure = (need: number): void => {
+    if (doc.y + need > bottom) {
+      doc.addPage();
+      header();
+    }
+  };
   for (const s of spec.sections) {
-    if (doc.y + 40 > bottom) doc.addPage();
+    ensure(40);
     doc
       .font('Bold')
       .fontSize(10)
       .fillColor('#0D2B45')
       .text(s.title, left, doc.y + 4);
     doc.moveDown(0.3);
+    if (s.table) {
+      drawRecordTable(doc, s.table, () => {
+        header();
+      });
+    }
     for (let i = 0; i < s.items.length; i += 2) {
       const pair = [s.items[i], s.items[i + 1]];
       doc.font('Body').fontSize(8.5);
-      const texts = pair.map((it) =>
+      const labels = pair.map((it) =>
         it ? `${it.no !== undefined ? `${it.no}. ` : ''}${it.label}` : '',
       );
+      const labelW = colW * 0.62 - 8;
+      const valueW = colW * 0.38 - 12;
       const h =
         Math.max(
-          ...pair.map((it, j) =>
-            it ? doc.heightOfString(`${texts[j] ?? ''}  ${it.value}`, { width: colW - 12 }) : 0,
-          ),
+          ...pair.map((it, j) => {
+            if (!it) return 0;
+            const labelH = doc.heightOfString(labels[j] ?? '', { width: labelW });
+            doc.font('Bold').fontSize(8.5);
+            const valueH = doc.heightOfString(it.value, { width: valueW });
+            doc.font('Body').fontSize(8.5);
+            return Math.max(labelH, valueH);
+          }),
           10,
         ) + 4;
-      if (doc.y + h > bottom) doc.addPage();
+      ensure(h);
       const y = doc.y;
       pair.forEach((it, j) => {
         if (!it) return;
         const x = left + j * colW;
         doc
           .font('Body')
+          .fontSize(8.5)
           .fillColor('#4A5B6E')
-          .text(texts[j] ?? '', x, y, { width: colW * 0.62 - 8 });
+          .text(labels[j] ?? '', x, y, { width: labelW });
         doc
           .font('Bold')
+          .fontSize(8.5)
           .fillColor('#0D2B45')
-          .text(it.value, x + colW * 0.62, y, { width: colW * 0.38 - 12 });
+          .text(it.value, x + colW * 0.62, y, { width: valueW });
       });
       doc.x = left;
       doc.y = y + h;
@@ -433,4 +461,51 @@ export function buildRecordPdf(spec: {
     doc.moveDown(0.5);
   }
   return finishPdf(doc, spec);
+}
+
+function drawRecordTable(
+  doc: PDFKit.PDFDocument,
+  table: { headers: readonly string[]; rows: readonly (readonly string[])[] },
+  onNewPage: () => void,
+): void {
+  const left = 36;
+  const usable = doc.page.width - 72;
+  const first = usable * 0.28;
+  const rest = (usable - first) / Math.max(table.headers.length - 1, 1);
+  const widths = table.headers.map((_, i) => (i === 0 ? first : rest));
+  const bottom = doc.page.height - 48;
+
+  const drawRow = (cells: readonly string[], bold: boolean, fill?: string): void => {
+    doc.font(bold ? 'Bold' : 'Body').fontSize(8);
+    const heights = cells.map((t, i) => doc.heightOfString(t, { width: (widths[i] ?? 40) - 8 }));
+    const h = Math.max(...heights, 10) + 8;
+    if (doc.y + h > bottom) {
+      doc.addPage();
+      onNewPage();
+      drawRow(table.headers, true, '#F1F5F9');
+      doc.font(bold ? 'Bold' : 'Body').fontSize(8);
+    }
+    const y = doc.y;
+    if (fill) doc.rect(left, y, usable, h).fill(fill);
+    let x = left;
+    cells.forEach((t, i) => {
+      const w = widths[i] ?? 40;
+      doc
+        .fillColor('#0D2B45')
+        .text(t, x + 4, y + 4, { width: w - 8, align: i === 0 ? 'left' : 'right' });
+      x += w;
+    });
+    doc
+      .moveTo(left, y + h)
+      .lineTo(left + usable, y + h)
+      .lineWidth(0.5)
+      .strokeColor('#E2E9EF')
+      .stroke();
+    doc.x = left;
+    doc.y = y + h;
+  };
+
+  drawRow(table.headers, true, '#F1F5F9');
+  for (const row of table.rows) drawRow(row, false);
+  doc.moveDown(0.4);
 }

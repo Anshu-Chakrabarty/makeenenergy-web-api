@@ -1,9 +1,16 @@
 /** Outbound message ports. Implementations are chosen by env (EMAIL_PROVIDER / SMS_PROVIDER). */
 
+export interface EmailAttachment {
+  fileName: string;
+  contentType: string;
+  content: Buffer;
+}
+
 export interface EmailMessage {
   to: string;
   subject: string;
   text: string;
+  attachments?: readonly EmailAttachment[];
 }
 
 export interface EmailProvider {

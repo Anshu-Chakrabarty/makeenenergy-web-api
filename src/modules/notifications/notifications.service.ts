@@ -414,6 +414,44 @@ export class NotificationsService {
     return { unread };
   }
 
+  async noticeFile(
+    userId: string,
+    id: string,
+  ): Promise<{ body: Buffer; fileName: string; contentType: string }> {
+    return this.system(async (tx) => {
+      const row = await tx.notificationFile.findFirst({
+        where: { notificationId: id },
+        orderBy: { uploadedAt: 'desc' },
+      });
+      if (!row) {
+        throw new AppError(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, 'File not found.');
+      }
+      const admin = await tx.user.findFirst({
+        where: {
+          id: userId,
+          OR: [
+            { baseRole: { isAdmin: true } },
+            { assignments: { some: { role: { isAdmin: true } } } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (!admin) {
+        const recipient = await tx.notificationRecipient.findUnique({
+          where: { notificationId_userId: { notificationId: id, userId } },
+        });
+        if (!recipient) {
+          throw new AppError(
+            HttpStatus.FORBIDDEN,
+            ErrorCode.FORBIDDEN,
+            'You cannot open this file.',
+          );
+        }
+      }
+      return { body: Buffer.from(row.content), fileName: row.fileName, contentType: row.mimeType };
+    });
+  }
+
   async get(userId: string, id: string): Promise<NoticeView> {
     return this.system(async (tx) => {
       const r = await tx.notificationRecipient.findUnique({

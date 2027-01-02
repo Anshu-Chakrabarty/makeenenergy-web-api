@@ -58,7 +58,7 @@ const count = (no: number, key: string, label: string): ExceptionDetailDef => ({
   key,
   label,
   kind: 'count',
-  placeholder: '0',
+  placeholder: '',
 });
 const metres = (no: number, key: string, label: string, minTanks?: number): ExceptionDetailDef => ({
   no,
@@ -67,7 +67,7 @@ const metres = (no: number, key: string, label: string, minTanks?: number): Exce
   kind: 'decimal',
   unit: 'm',
   decimals: 2,
-  placeholder: '0.00',
+  placeholder: '',
   ...(minTanks === undefined ? {} : { minTanks }),
 });
 const kilolitres = (no: number, key: string, label: string): ExceptionDetailDef => ({
@@ -77,7 +77,7 @@ const kilolitres = (no: number, key: string, label: string): ExceptionDetailDef 
   kind: 'decimal',
   unit: 'KL',
   decimals: 2,
-  placeholder: '0.00',
+  placeholder: '',
 });
 
 export const JOCKEY_PUMP_MODES = ['MANUAL', 'AUTO'] as const;
@@ -203,7 +203,7 @@ export const DAILY_EXCEPTION_LINES = [
         kind: 'decimal',
         unit: 'gms / cylinder',
         decimals: 2,
-        placeholder: '0.00',
+        placeholder: '',
       },
     ],
   },

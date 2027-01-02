@@ -133,6 +133,7 @@ describe('monthlyMisSaveSchema', () => {
     const m = issues(r);
     expect(m['values.penaltyDetails']).toBe(MONTHLY_MIS_MESSAGES.penaltyReasonRequired);
     expect(m['values.solarCapacity']).toBe(MONTHLY_MIS_MESSAGES.solarCapacityRequired);
+    expect(m['values.powerFactor']).toBe(MONTHLY_MIS_MESSAGES.powerFactorRequired);
     const ok = monthlyMisSaveSchema.safeParse({
       ...base,
       action: 'submit',
@@ -141,9 +142,27 @@ describe('monthlyMisSaveSchema', () => {
         penaltyDetails: 'Late despatch — Rs. 12,000',
         solarAvailable: 'YES',
         solarCapacity: '100 kW',
+        powerFactor: '0.95',
       },
     });
     expect(ok.success).toBe(true);
+  });
+
+  it('accepts power factor 0 and keeps a Draft optional', () => {
+    expect(
+      monthlyMisSaveSchema.safeParse({
+        ...base,
+        action: 'draft',
+        values: {},
+      }).success,
+    ).toBe(true);
+    expect(
+      monthlyMisSaveSchema.safeParse({
+        ...base,
+        action: 'submit',
+        values: { powerFactor: '0' },
+      }).success,
+    ).toBe(true);
   });
 
   it('needs a real month that is not in the future (MMIS-H2)', () => {

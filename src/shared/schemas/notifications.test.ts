@@ -54,6 +54,12 @@ describe('custom notice (NOTIF-S1…S8)', () => {
       userIds: [],
     });
   });
+
+  it('accepts an uploaded attachment id', () => {
+    expect(
+      customNoticeSchema.safeParse({ ...base, roleId: 'ALL', attachmentId: ID }).success,
+    ).toBe(true);
+  });
 });
 
 describe('inbox, notes and replies', () => {

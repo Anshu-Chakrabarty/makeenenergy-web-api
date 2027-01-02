@@ -10,10 +10,13 @@ import {
   Put,
   Query,
   Req,
+  Res,
   Sse,
+  UploadedFile,
+  UseInterceptors,
   type MessageEvent,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { createZodDto } from 'nestjs-zod';
 import { from, interval, map, merge, of, switchMap, takeUntil, timer, type Observable } from 'rxjs';
 import { z } from 'zod';
@@ -24,7 +27,11 @@ import {
   SignedIn,
 } from '../../common/access/access.decorators';
 import { CurrentActor, type Actor } from '../../common/auth/actor';
+import { sendFile } from '../../common/export/report-file';
 import { IdParamDto } from '../../common/pipes/params';
+import { requireFile, SingleUpload, UPLOAD_BODY } from '../../common/pipes/upload';
+import type { IncomingFile } from '../attachments/attachments.service';
+import { ApiBody, ApiConsumes } from '@nestjs/swagger';
 import { requestContext } from '../../common/security/request-context';
 import {
   NOTIFICATION_EVENTS,
@@ -68,6 +75,7 @@ export class NotificationsController {
   constructor(
     private readonly notices: NotificationsService,
     private readonly bus: NoticeBus,
+    private readonly control: NotificationControlService,
   ) {}
 
   @SignedIn()
@@ -105,6 +113,16 @@ export class NotificationsController {
   @HttpCode(HttpStatus.OK)
   readAll(@CurrentActor() actor: Actor): Promise<UnreadCount> {
     return this.notices.markAllRead(actor.userId);
+  }
+
+  @SignedIn()
+  @Get(':id/file')
+  async file(
+    @CurrentActor() actor: Actor,
+    @Param() p: IdParamDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    sendFile(res, await this.notices.noticeFile(actor.userId, p.id));
   }
 
   @SignedIn()
@@ -176,6 +194,28 @@ export class NotificationControlController {
   @HttpCode(HttpStatus.OK)
   preview(@Body() body: CustomDto): Promise<CustomNoticePreview> {
     return this.control.preview(body);
+  }
+
+  @RequireModule('NOTIFICATION_CONTROL', 'SUBMIT')
+  @Post('files')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(UPLOAD_BODY)
+  @UseInterceptors(SingleUpload())
+  upload(
+    @CurrentAccess() access: ResolvedAccess,
+    @UploadedFile() file: IncomingFile | undefined,
+  ): Promise<{ id: string; fileName: string; sizeBytes: number; mimeType: string }> {
+    return this.control.uploadFile(access, requireFile(file));
+  }
+
+  @RequireModule('NOTIFICATION_CONTROL', 'SUBMIT')
+  @Get('files/:id')
+  async previewFile(
+    @CurrentAccess() access: ResolvedAccess,
+    @Param() p: IdParamDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    sendFile(res, await this.control.previewFile(access, p.id));
   }
 
   @RequireModule('NOTIFICATION_CONTROL', 'SUBMIT')

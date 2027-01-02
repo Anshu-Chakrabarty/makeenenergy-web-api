@@ -23,6 +23,15 @@ export class SmtpEmailProvider implements EmailProvider {
       to: message.to,
       subject: message.subject,
       text: message.text,
+      ...(message.attachments?.length
+        ? {
+            attachments: message.attachments.map((file) => ({
+              filename: file.fileName,
+              content: file.content,
+              contentType: file.contentType,
+            })),
+          }
+        : {}),
     });
   }
 }
@@ -34,7 +43,10 @@ export class SmtpEmailProvider implements EmailProvider {
  */
 export class ConsoleEmailProvider implements EmailProvider {
   send(message: EmailMessage): Promise<void> {
-    console.warn(`\n[DEV EMAIL] to ${message.to} — ${message.subject}\n${message.text}\n`);
+    const files = message.attachments?.map((file) => file.fileName).join(', ');
+    console.warn(
+      `\n[DEV EMAIL] to ${message.to} — ${message.subject}\n${message.text}${files ? `\n[attachment] ${files}` : ''}\n`,
+    );
     return Promise.resolve();
   }
 }

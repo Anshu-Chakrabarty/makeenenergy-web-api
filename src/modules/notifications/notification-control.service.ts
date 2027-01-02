@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { namesOf, personRef } from '../../common/db/people-names';
 import { AppError, ErrorCode } from '../../common/errors/app-error';
@@ -30,6 +30,8 @@ import {
 } from '../../shared';
 import type { ResolvedAccess } from '../access/access.service';
 import { AuditAction, AuditLogService } from '../audit-log/audit-log.service';
+import type { IncomingFile, StoredFile } from '../attachments/attachments.service';
+import { UPLOAD_MAX_BYTES, detectUploadType, safeFileName } from '../attachments/file-type';
 import { SYSTEM_ACTOR } from './daily-notices';
 import { NotificationsService, type NoticeOutcome } from './notifications.service';
 
@@ -428,6 +430,7 @@ export class NotificationControlService {
   ): Promise<NoticeOutcome> {
     const r = await this.recipients(tx, input);
     if (r.ids.length === 0) throw invalid('roleId', NOTIFICATION_MESSAGES.noRecipients);
+    if (input.attachmentId) await this.requireOpenFile(tx, actorId, input.attachmentId);
     const outcome = await this.notices.notify(tx, {
       category: 'CUSTOM',
       event: null,
@@ -442,6 +445,12 @@ export class NotificationControlService {
       ...(input.channels ? { channels: input.channels } : {}),
       sentTo: r.label,
     });
+    if (input.attachmentId && outcome.state === 'SENT') {
+      await tx.notificationFile.update({
+        where: { id: input.attachmentId },
+        data: { notificationId: outcome.id },
+      });
+    }
     await this.audit.record(
       {
         action: AuditAction.CREATE,
@@ -469,6 +478,7 @@ export class NotificationControlService {
         }
         const r = await this.recipients(tx, input);
         if (r.ids.length === 0) throw invalid('roleId', NOTIFICATION_MESSAGES.noRecipients);
+        if (input.attachmentId) await this.requireOpenFile(tx, access.userId, input.attachmentId);
         const scheduleId = randomUUID();
         const scheduledIso = new Date(scheduledMs).toISOString();
         const storedPayload: ScheduledCustomNoticePayload = {
@@ -545,5 +555,51 @@ export class NotificationControlService {
       });
     }
     return dispatched;
+  }
+
+  async uploadFile(
+    access: ResolvedAccess,
+    file: IncomingFile,
+  ): Promise<{ id: string; fileName: string; sizeBytes: number; mimeType: string }> {
+    const buffer = file.buffer;
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0 || buffer.length > UPLOAD_MAX_BYTES) {
+      throw invalid('file', 'Only PDF, JPG, PNG or XLSX files up to 10 MB are allowed.');
+    }
+    const mime = detectUploadType(buffer);
+    if (!mime) throw invalid('file', 'Only PDF, JPG, PNG or XLSX files up to 10 MB are allowed.');
+    const id = randomUUID();
+    const fileName = safeFileName(file.originalname, mime);
+    const sha256 = createHash('sha256').update(buffer).digest('hex');
+    await this.system((tx) =>
+      tx.notificationFile.create({
+        data: {
+          id,
+          content: Uint8Array.from(buffer),
+          fileName,
+          mimeType: mime,
+          sizeBytes: buffer.length,
+          sha256,
+          uploadedById: access.userId,
+        },
+      }),
+    );
+    return { id, fileName, sizeBytes: buffer.length, mimeType: mime };
+  }
+
+  async previewFile(access: ResolvedAccess, id: string): Promise<StoredFile> {
+    return this.system(async (tx) => {
+      const row = await tx.notificationFile.findUnique({ where: { id } });
+      if (!row) throw invalid('file', 'File not found.');
+      if (!access.isAdmin && row.uploadedById !== access.userId) {
+        throw new AppError(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, 'You cannot open this file.');
+      }
+      return { body: Buffer.from(row.content), fileName: row.fileName, contentType: row.mimeType };
+    });
+  }
+
+  private async requireOpenFile(tx: Tx, actorId: string, id: string): Promise<void> {
+    const row = await tx.notificationFile.findUnique({ where: { id } });
+    if (!row || row.notificationId) throw invalid('attachmentId', 'Attach the file again.');
+    if (row.uploadedById !== actorId) throw invalid('attachmentId', 'Attach the file again.');
   }
 }

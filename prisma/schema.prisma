@@ -1043,9 +1043,29 @@ model Notification {
 
   recipients NotificationRecipient[]
   sendLogs   NotificationSendLog[]
+  files      NotificationFile[]
 
   @@index([createdAt])
   @@map("notifications")
+}
+
+/// File attached to a custom notice. Held before send (including scheduled notices).
+model NotificationFile {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  notificationId String?   @map("notification_id") @db.Uuid
+  content        Bytes
+  fileName       String    @map("file_name") @db.VarChar(255)
+  mimeType       String    @map("mime_type") @db.VarChar(100)
+  sizeBytes      Int       @map("size_bytes")
+  sha256         String    @db.Char(64)
+  uploadedById   String    @map("uploaded_by_id") @db.Uuid
+  uploadedAt     DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+
+  notification Notification? @relation(fields: [notificationId], references: [id], onDelete: SetNull)
+
+  @@index([notificationId])
+  @@index([uploadedById])
+  @@map("notification_files")
 }
 
 model NotificationRecipient {

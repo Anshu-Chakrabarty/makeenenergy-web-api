@@ -4,6 +4,7 @@ import {
   DAILY_MIS_COMPUTED_KEYS,
   DAILY_MIS_FIELDS,
   DAILY_MIS_INPUT_KEYS,
+  MONTHLY_MIS_INPUT_FIELDS,
   MONTHLY_SUMMARY_ITEMS,
   allMonthlyItemNumbers,
   cylinderFieldNo,
@@ -27,12 +28,12 @@ describe('Daily MIS field definitions', () => {
     expect(DAILY_MIS_INPUT_KEYS).toContain('plantId');
   });
 
-  it('uses the spec placeholders (MT 0.000, % 0.00, minutes 0, time hh:mm)', () => {
+  it('leaves numeric fields blank and keeps date and time hints', () => {
     const byNo = (n: number) => DAILY_MIS_FIELDS.find((f) => f.no === n);
-    expect(byNo(9)?.placeholder).toBe('0.000');
+    expect(byNo(9)?.placeholder).toBe('');
     expect(byNo(9)?.decimals).toBe(3);
-    expect(byNo(39)?.placeholder).toBe('0.00');
-    expect(byNo(21)?.placeholder).toBe('0');
+    expect(byNo(39)?.placeholder).toBe('');
+    expect(byNo(21)?.placeholder).toBe('');
     expect(byNo(56)?.placeholder).toBe('hh:mm');
     expect(byNo(2)?.placeholder).toBe('dd-mm-yyyy');
   });
@@ -41,6 +42,13 @@ describe('Daily MIS field definitions', () => {
 describe('Monthly MIS item definitions', () => {
   it('defines items 1–122 exactly once', () => {
     expect(allMonthlyItemNumbers()).toEqual(Array.from({ length: 122 }, (_, i) => i + 1));
+  });
+
+  it('hints power factor with an example and leaves other numbers blank', () => {
+    const pf = MONTHLY_MIS_INPUT_FIELDS.find((f) => f.key === 'powerFactor');
+    expect(pf?.placeholder).toBe('e.g. 0.95');
+    const units = MONTHLY_MIS_INPUT_FIELDS.find((f) => f.key === 'unitsPerMt');
+    expect(units?.placeholder).toBe('');
   });
 
   it('keeps the two 35 kg columns as separate fields', () => {

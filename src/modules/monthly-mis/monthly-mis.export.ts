@@ -18,7 +18,6 @@ import {
   MONTHLY_MIS_INPUT_FIELDS,
   MONTHLY_MIS_SECTIONS,
   MONTHLY_SUMMARY_ITEMS,
-  cylinderFieldNo,
   formatDate,
   formatDateTimeIst,
   formatMonthYear,
@@ -195,26 +194,28 @@ function sectionsOf(d: MonthlyMisDetail): RecordSection[] {
   const remarks = inputs.pop();
   const cylinders: RecordSection = {
     title: MONTHLY_MIS_SECTIONS.cylinders,
-    items: [
-      ...CYLINDER_STAT_ROWS.flatMap((row) =>
-        CYLINDER_SIZES.map((size) => {
+    items: [],
+    table: {
+      headers: ['Item', ...CYLINDER_SIZES.map((size) => CYLINDER_SIZE_LABELS[size])],
+      rows: CYLINDER_STAT_ROWS.map((row) => [
+        row.label,
+        ...CYLINDER_SIZES.map((size) => {
           const q = d.cylinders[row.category][size];
-          return {
-            no: cylinderFieldNo(row.category, size),
-            label: `${row.label} — ${CYLINDER_SIZE_LABELS[size]}`,
-            value: dash(q) ? '—' : formatNumber(q, 0),
-          };
+          return dash(q) ? '—' : formatNumber(q, 0);
         }),
-      ),
-      ...INVENTORY_ITEM_DEFS.map((def) => {
-        const q = d.inventory[def.item];
-        return {
-          no: def.no,
-          label: `${def.group === 'SCRAP_PARTS' ? 'Closing inventory, scrap CVR' : def.group === 'NEW_CVR' ? 'Closing inventory, new CVR' : 'Closing inventory, DPT paint / primer'} — ${def.label}`,
-          value: dash(q) ? '—' : `${formatNumber(q, def.unit === 'litres' ? 2 : 0)} ${def.unit}`,
-        };
-      }),
-    ],
+      ]),
+    },
   };
-  return [summary, ...inputs, cylinders, ...(remarks ? [remarks] : [])];
+  const inventory: RecordSection = {
+    title: 'Closing inventory, parts',
+    items: INVENTORY_ITEM_DEFS.map((def) => {
+      const q = d.inventory[def.item];
+      return {
+        no: def.no,
+        label: `${def.group === 'SCRAP_PARTS' ? 'Closing inventory, scrap CVR' : def.group === 'NEW_CVR' ? 'Closing inventory, new CVR' : 'Closing inventory, DPT paint / primer'} — ${def.label}`,
+        value: dash(q) ? '—' : `${formatNumber(q, def.unit === 'litres' ? 2 : 0)} ${def.unit}`,
+      };
+    }),
+  };
+  return [summary, ...inputs, cylinders, inventory, ...(remarks ? [remarks] : [])];
 }
