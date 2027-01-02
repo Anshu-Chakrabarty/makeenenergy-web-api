@@ -14,6 +14,7 @@ import {
   CYLINDER_SIZES,
   CYLINDER_SIZE_LABELS,
   CYLINDER_STAT_ROWS,
+  cylinderFieldNo,
   INVENTORY_ITEM_DEFS,
   MONTHLY_MIS_INPUT_FIELDS,
   MONTHLY_MIS_SECTIONS,
@@ -201,7 +202,8 @@ function sectionsOf(d: MonthlyMisDetail): RecordSection[] {
         row.label,
         ...CYLINDER_SIZES.map((size) => {
           const q = d.cylinders[row.category][size];
-          return dash(q) ? '—' : formatNumber(q, 0);
+          const shown = dash(q) ? '—' : formatNumber(q, 0);
+          return `${cylinderFieldNo(row.category, size)}. ${shown}`;
         }),
       ]),
     },
